@@ -14,6 +14,7 @@ import { getMainWindowCached } from '../appContext';
 import ButtonColumn from "./components/ButtonColumn";
 import ButtonRow from "./components/ButtonRow";
 import GameWeb from "./components/GameWeb";
+import { LoadRecoveryState, WebLoadFailure, WebLoadRecovery } from './loadRecovery';
 import { lengthToNumber } from "../utils/trans";
 import PanelHost from "../../app/pages/components/panel/PanelHost";
 import BattlePreviewPanel from '../../app/pages/components/panel/battle/BattlePreviewPanel';
@@ -69,6 +70,15 @@ export default struct WebHost {
   private homeOverride: string = '';
   private firstPageLoad: boolean = true;
   @State private progress: number = 0;
+  @State private loadRecoveryState: LoadRecoveryState = { phase: 'idle', message: '', detail: '' };
+  private loadRecovery: WebLoadRecovery = new WebLoadRecovery(
+    {
+      schedule: (callback: () => void, delayMs: number): number => setTimeout(callback, delayMs),
+      cancel: (id: number): void => clearTimeout(id)
+    },
+    () => this.reloadFullPage(false),
+    (state: LoadRecoveryState): void => { this.loadRecoveryState = state; }
+  );
   @State private mode: HostMode = HostMode.COMPACT;
   @State private lastMode: HostMode | null = null;
   @State private fit: FitPolicy = 'height';
@@ -581,6 +591,7 @@ export default struct WebHost {
       return;
     }
     this.handledLogoutRevision = this.logoutRevision;
+    this.loadRecovery.reset();
     this.firstPageLoad = false;
     this.controller.loadUrl(this.HOME);
   }
@@ -742,6 +753,7 @@ export default struct WebHost {
   }
 
   aboutToAppear() {
+    this.loadRecovery.reset();
     const ctx = getContext(this) as common.UIAbilityContext;
     this.host = new WebHostController(this.controller, ctx, this.getFit, this.getInjectOptions, (r: string) => this.rpcHandler(r));
     this.observeFoldStatus();
@@ -793,6 +805,7 @@ export default struct WebHost {
   }
 
   aboutToDisappear() {
+    this.loadRecovery.dispose();
     setLauncherSwipeBlocked(false);
     this.host.unbindDisplay();
     if (this.foldStatusCb) {
@@ -851,12 +864,20 @@ export default struct WebHost {
     return `${baseUrl}#${marker}`;
   }
 
-  private reloadFullPage(): void {
+  private reloadFullPage(resetRecovery: boolean = true): void {
+    if (resetRecovery) this.loadRecovery.reset();
+    this.progress = 5;
     this.firstPageLoad = false;
     try {
       this.controller.runJavaScript?.("try{sessionStorage.removeItem('__hm_promote_last_v2');}catch(e){}");
     } catch (_e) {}
-    this.controller.loadUrl(this.buildFullReloadUrl());
+    try {
+      this.controller.loadUrl(this.buildFullReloadUrl());
+    } catch (_) {
+      this.onLoadFailure({
+        url: this.fullReloadUrl || this.HOME, mainFrame: true, method: 'GET', kind: 'network', code: -2
+      });
+    }
   }
 
   private promptRefresh(): void {
@@ -870,6 +891,7 @@ export default struct WebHost {
       ],
     }).then((result) => {
       if (result.index === 1) {
+        this.loadRecovery.reset();
         this.controller.refresh();
       } else if (result.index === 2) {
         this.reloadFullPage();
@@ -881,13 +903,21 @@ export default struct WebHost {
     this.host.attach();
     this.applyWebAudioMuteState();
   }
-  private onBegin = () => {
+  private onBegin = (url: string) => {
+    this.loadRecovery.begin(url);
+    if (!this.loadRecovery.canFinish(url)) return;
     this.progress = 5;
     this.host.onPageBegin();
     this.applyWebAudioMuteState();
   }
   private onProg = (p: number) => { this.progress = p; }
-  private onEnd = () => {
+  private onLoadFailure = (failure: WebLoadFailure): void => {
+    this.loadRecovery.receive(failure);
+    if (this.loadRecoveryState.phase !== 'idle') this.progress = 0;
+  }
+  private onEnd = (url: string) => {
+    // Error-page onPageEnd must not trigger the host's initial refresh or hide the error.
+    if (!this.loadRecovery.canFinish(url)) return;
     this.progress = 100;
     this.host.onPageEnd();
     this.applyWebAudioMuteState();
@@ -1065,8 +1095,29 @@ export default struct WebHost {
               onWebAttached: this.onWebAttached,
               onWebPageBegin: this.onBegin,
               onWebProgress: this.onProg,
-              onWebPageEnd: this.onEnd
+              onWebPageEnd: this.onEnd,
+              onWebLoadFailure: this.onLoadFailure
             })
+            if (this.loadRecoveryState.phase !== 'idle') {
+              Column({ space: 10 }) {
+                Text('游戏页面加载失败').fontSize(18).fontColor('#F0F4F8')
+                Text(this.loadRecoveryState.message).fontSize(14).fontColor('#CBD5E1')
+                  .textAlign(TextAlign.Center)
+                Text(this.loadRecoveryState.detail).fontSize(12).fontColor('#94A3B8')
+                  .textAlign(TextAlign.Center)
+                Row({ space: 12 }) {
+                  Button('重新加载').onClick(() => this.reloadFullPage())
+                  if (this.loadRecoveryState.phase === 'waiting') {
+                    Button('停止重试').onClick(() => this.loadRecovery.cancelRetry())
+                  }
+                }
+              }
+              .padding(20)
+              .width('100%')
+              .height('100%')
+              .justifyContent(FlexAlign.Center)
+              .backgroundColor('#101820')
+            }
           }
           .width(this.getGameViewportWidth())
           .height(this.getGameViewportHeight())

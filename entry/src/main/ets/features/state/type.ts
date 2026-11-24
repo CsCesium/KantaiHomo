@@ -532,6 +532,7 @@ export interface BattleResultSnapshot {
   dropShipName?: string;
   /** 掉落道具ID */
   dropItemId?: number;
+  dropItemName?: string;
 
   // 经验
   /** 基础经验 */

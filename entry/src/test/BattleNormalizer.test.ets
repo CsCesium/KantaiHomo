@@ -1,10 +1,30 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { normalizeBattleSegment } from '../main/ets/domain/models/normalizer/battle';
+import { normalizeBattleResult } from '../main/ets/domain/models/normalizer/battle_result';
+import { battleDropLabel } from '../main/ets/features/panel/battleDrop';
+import { updateUseItemMasterNames } from '../main/ets/features/state/game_state';
 import { predictEnemyNightFleet } from '../main/ets/features/state/enemy_night_fleet';
 import { BattleSimulator } from '../main/ets/features/simulator/core';
 
 export default function battleNormalizerTest() {
   describe('battleNormalizer', () => {
+    it('shows seasonal drops after the ship and also when no ship drops', 0, () => {
+      updateUseItemMasterNames([{ id: 68, name: '秋刀魚' }, { id: 85, name: 'お米' }]);
+      const raw = {
+        api_win_rank: 'S', api_get_exp: 0, api_get_base_exp: 0, api_get_ship_exp: [], api_get_exp_lvup: [],
+        api_enemy_info: { api_level: '', api_rank: '', api_deck_name: '' },
+        api_get_ship: { api_ship_id: 9, api_ship_name: '吹雪', api_ship_type: '駆逐艦', api_ship_getmes: '' },
+        api_get_useitem: { api_useitem_id: 68 },
+      };
+      const drop = normalizeBattleResult({ api_result: 1, api_result_msg: '成功', api_data: raw }).drop;
+      expect(battleDropLabel(drop?.shipName, drop?.itemId, drop?.itemName)).assertEqual('吹雪 · 秋刀魚');
+      expect(battleDropLabel(null, 85)).assertEqual('お米');
+      expect(battleDropLabel('吹雪', null)).assertEqual('吹雪');
+      expect(battleDropLabel(null, null)).assertEqual('');
+      expect(battleDropLabel(null, 9999, '新道具')).assertEqual('新道具');
+      expect(battleDropLabel(null, 9999)).assertEqual('道具 #9999');
+    });
+
     it('normalizes base air raid air state and damage', 0, () => {
       const raw: any = {
         api_data: {

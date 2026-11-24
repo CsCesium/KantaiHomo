@@ -228,6 +228,7 @@ export interface BuildBattleResultOptions {
   dropShipId?: number;
   dropShipName?: string;
   dropItemId?: number;
+  dropItemName?: string;
   baseExp?: number;
 }
 
@@ -246,6 +247,7 @@ export function buildBattleResultSnapshot(options: BuildBattleResultOptions): Ba
     dropShipId,
     dropShipName,
     dropItemId,
+    dropItemName,
     baseExp,
   } = options;
 
@@ -272,6 +274,7 @@ export function buildBattleResultSnapshot(options: BuildBattleResultOptions): Ba
     dropShipId,
     dropShipName,
     dropItemId,
+    dropItemName,
 
     // 经验
     baseExp,

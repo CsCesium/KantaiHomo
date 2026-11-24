@@ -143,6 +143,7 @@ export enum SlotItemEquipType {
   JetAttacker = 58,           // 噴式攻撃機
   JetRecon = 59,              // 噴式偵察機
 
+  JetFighterBomberII = 91,    // 噴式戦闘爆撃機(II)
   LargeRadarII = 93,          // 大型電探(II)
   CarrierReconII = 94,        // 艦上偵察機(II)
 }

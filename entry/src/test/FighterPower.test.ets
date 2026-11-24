@@ -85,10 +85,13 @@ export default function fighterPowerTest(): void {
       expect(power.fighterPowerMax).assertEqual(27);
     });
 
-    it('includes exact one-third and two-thirds air-state boundaries', 0, () => {
-      expect(determineAirState(2, 3)).assertEqual(AirState.Parity);
-      expect(determineAirState(1, 3)).assertEqual(AirState.Denial);
+    it('requires strictly more than one-third and two-thirds for denial and parity', 0, () => {
+      expect(determineAirState(2, 3)).assertEqual(AirState.Denial);
+      expect(determineAirState(1, 3)).assertEqual(AirState.Incapability);
 
+      expect(calcAirStateThresholds(3).denial).assertEqual(2);
+      expect(calcAirStateThresholds(3).parity).assertEqual(3);
+      expect(determineAirState(0, 0)).assertEqual(AirState.Supremacy);
       const thresholds = calcAirStateThresholds(100);
       expect(thresholds.parity).assertEqual(67);
       expect(thresholds.denial).assertEqual(34);
@@ -110,6 +113,25 @@ export default function fighterPowerTest(): void {
       expect(calcLbasSortieFighterPower(heavyBomber, 9, 0, 0)).assertEqual(3);
     });
 
+    it('separates fleet and base eligibility and keeps the fractional proficiency bonus', 0, () => {
+      const hayabusa = makeAircraftMaster(491, SlotItemEquipType.AntiSubPatrol, 7);
+      expect(calcSlotFighterPower(hayabusa, 4, 0, 7).fighterPowerMax).assertEqual(39);
+      expect(calcLbasSortieFighterPower(hayabusa, 4, 0, 7)).assertEqual(39);
+      const liaison = makeAircraftMaster(70, SlotItemEquipType.AntiSubPatrol, 0);
+      expect(calcSlotFighterPower(liaison, 4, 0, 7).fighterPowerMax).assertEqual(0);
+      expect(calcLbasSortieFighterPower(liaison, 4, 0, 7)).assertEqual(0);
+      const jet = makeAircraftMaster(1, SlotItemEquipType.JetFighter, 1);
+      expect(calcSlotFighterPower(jet, 3, 0, 7).fighterPowerMax).assertEqual(27);
+      const recon = makeAircraftMaster(312, SlotItemEquipType.LandRecon, 3, 0, 0, 9);
+      expect(calcSlotFighterPower(recon, 4, 2, 7).fighterPowerMax).assertEqual(0);
+      const squad = calcLbasSquadronFighterPower(recon, 2, 7, 4);
+      expect(squad.sortieFighterPowerMin).assertEqual(9);
+      expect(squad.sortieFighterPowerMax).assertEqual(10);
+      expect(calcLbasAirCorpsFighterPower(1, [squad]).totalDefenseFighterPowerMax).assertEqual(12);
+      expect(calcLbasSortieFighterPower(recon, 0, 2, 7)).assertEqual(0);
+      expect(calcImprovementBonus(SlotItemEquipType.LargeFlyingBoat, 138, 4)).assertEqual(0.6);
+    });
+
     it('exposes an LBAS range when hidden proficiency can change fighter power', 0, () => {
       // Carrier-aircraft evasion is not the LBAS interception stat.
       const fighter = makeAircraftMaster(1, SlotItemEquipType.CarrierFighter, 1, 2, 2);
@@ -122,7 +144,7 @@ export default function fighterPowerTest(): void {
       expect(getLbasSortieReconBonus(SlotItemEquipType.LandRecon, 8)).assertEqual(1.15);
       expect(getLbasSortieReconBonus(SlotItemEquipType.LandRecon, 9)).assertEqual(1.18);
       expect(getLbasDefenseReconBonus(SlotItemEquipType.CarrierRecon, 9)).assertEqual(1.30);
-      expect(getLbasDefenseReconBonus(SlotItemEquipType.LandRecon, 9)).assertEqual(1.23);
+      expect(getLbasDefenseReconBonus(SlotItemEquipType.LandRecon, 9)).assertEqual(1.24);
       expect(getLbasDefenseReconBonus(SlotItemEquipType.SeaplaneRecon, 8)).assertEqual(1.13);
 
       const fighter = calcLbasSquadronFighterPower(

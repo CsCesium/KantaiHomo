@@ -3,6 +3,7 @@ import { HOME_URL } from "../config";
 import { gameAssetInterceptor } from "../../../features/resourceCache";
 import { createEmptyResp, shouldBlock } from "../interceptors/Interceptor";
 import { shipModInterceptor } from '../../../features/shipMods/interceptor';
+import { WebLoadFailure } from '../loadRecovery';
 
 interface messages {
   message?: string;
@@ -13,9 +14,10 @@ export default struct GameWeb {
   @Param src: string = HOME_URL;
   @Param controller: webview.WebviewController = new webview.WebviewController();
   @Event onWebAttached?: () => void;
-  @Event onWebPageBegin?: () => void;
+  @Event onWebPageBegin?: (url: string) => void;
   @Event onWebProgress?: (p: number) => void;
-  @Event onWebPageEnd?: () => void;
+  @Event onWebPageEnd?: (url: string) => void;
+  @Event onWebLoadFailure?: (failure: WebLoadFailure) => void;
   @Param resourceCacheEnabled: boolean = false;
   @Param shipModsEnabled: boolean = false;
   @Param resourceCacheAudioEnabled: boolean = false;
@@ -44,9 +46,23 @@ export default struct GameWeb {
         }
         return undefined;
       })
-      .onPageBegin(() => { this.onWebPageBegin?.(); })
+      .onErrorReceive((ev) => {
+        if (!ev?.request || !ev.error) return;
+        this.onWebLoadFailure?.({
+          url: ev.request.getRequestUrl(), mainFrame: ev.request.isMainFrame(),
+          method: ev.request.getRequestMethod(), kind: 'network', code: ev.error.getErrorCode()
+        });
+      })
+      .onHttpErrorReceive((ev) => {
+        if (!ev?.request || !ev.response) return;
+        this.onWebLoadFailure?.({
+          url: ev.request.getRequestUrl(), mainFrame: ev.request.isMainFrame(),
+          method: ev.request.getRequestMethod(), kind: 'http', code: ev.response.getResponseCode()
+        });
+      })
+      .onPageBegin((ev) => { this.onWebPageBegin?.(ev?.url ?? ''); })
       .onProgressChange(e => { this.onWebProgress?.(e?.newProgress ?? 0); })
-      .onPageEnd(() => { this.onWebPageEnd?.(); })
+      .onPageEnd((ev) => { this.onWebPageEnd?.(ev?.url ?? ''); })
       .width('100%').height('100%')
       .clip(true)
       .backgroundColor('#000');

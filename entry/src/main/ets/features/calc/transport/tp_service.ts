@@ -11,6 +11,7 @@ import {
   calcTransportOperation
 } from "..";
 import {
+  getEscapedShipUids,
   getDeck,
   getShip,
   getGameState,
@@ -83,7 +84,7 @@ function getShipTPData(shipUid: number): ShipTPData | null {
  */
 export async function getFleetTP(
   deckId: number,
-  retreatedShipUids: Set<number> = new Set(),
+  retreatedShipUids: Set<number> = new Set(getEscapedShipUids()),
 ): Promise<FleetTPResult | null> {
   const deck = getDeck(deckId);
   if (!deck) return null;
@@ -107,6 +108,7 @@ export async function getFleetTP(
       isDamaged,
       isRetreated,
       shipData.shipName,
+      getGameState().getState().slotItemEquipTypes,
     );
 
     shipResults.push(result);
@@ -119,7 +121,7 @@ export async function getFleetTP(
  * Calculate TP for all 4 fleets
  */
 export async function getAllFleetsTP(
-  retreatedShipUids: Set<number> = new Set(),
+  retreatedShipUids: Set<number> = new Set(getEscapedShipUids()),
 ): Promise<FleetTPResult[]> {
   const results: FleetTPResult[] = [];
 
@@ -143,7 +145,7 @@ export async function getAllFleetsTP(
  */
 export async function getCombinedFleetTP(
   fleetType: FleetType = FleetType.TransportEscort,
-  retreatedShipUids: Set<number> = new Set(),
+  retreatedShipUids: Set<number> = new Set(getEscapedShipUids()),
 ): Promise<CombinedFleetTPResult | null> {
   const mainFleet = await getFleetTP(1, retreatedShipUids);
   const escortFleet = await getFleetTP(2, retreatedShipUids);
@@ -167,7 +169,7 @@ export async function getCombinedFleetTP(
 export async function calcSingleFleetTransport(
   deckId: number,
   remainingGauge?: number,
-  retreatedShipUids: Set<number> = new Set(),
+  retreatedShipUids: Set<number> = new Set(getEscapedShipUids()),
 ): Promise<TransportOperationResult | null> {
   const fleetTP = await getFleetTP(deckId, retreatedShipUids);
   if (!fleetTP) return null;
@@ -190,7 +192,7 @@ export async function calcSingleFleetTransport(
 export async function calcCombinedFleetTransport(
   fleetType: FleetType = FleetType.TransportEscort,
   remainingGauge?: number,
-  retreatedShipUids: Set<number> = new Set(),
+  retreatedShipUids: Set<number> = new Set(getEscapedShipUids()),
 ): Promise<TransportOperationResult | null> {
   const combinedFleetTP = await getCombinedFleetTP(fleetType, retreatedShipUids);
   if (!combinedFleetTP) return null;
@@ -222,7 +224,7 @@ export interface TPSimulationInput {
 export async function simulateFleetTP(
   deckId: number,
   modifications: TPSimulationInput[],
-  retreatedShipUids: Set<number> = new Set(),
+  retreatedShipUids: Set<number> = new Set(getEscapedShipUids()),
 ): Promise<FleetTPResult | null> {
   const deck = getDeck(deckId);
   if (!deck) return null;
@@ -256,6 +258,7 @@ export async function simulateFleetTP(
       isDamaged,
       isRetreated,
       shipData.shipName,
+      getGameState().getState().slotItemEquipTypes,
     );
 
     shipResults.push(result);
@@ -296,9 +299,6 @@ export function quickCalcFleetTP(
     equipMasterIds: number[];
   }>,
 ): number {
-  let total = 0;
-  for (const ship of ships) {
-    total += quickCalcShipTP(ship.stype, ship.masterId, ship.equipMasterIds);
-  }
-  return total;
+  const results = ships.map(ship => calcShipTP(0, ship.masterId, ship.stype, ship.equipMasterIds));
+  return calcFleetTP(0, results).baseTP;
 }

@@ -12,6 +12,7 @@ import {
   DEFAULT_BRANCH_COEFFICIENT,
   HQLevelCoefficient,
   LoSCalculationResult,
+  calcHQLevelPenalty,
   calcLoSScore,
   calcCombinedLoSScore,
   calcLoSForMapNode,
@@ -410,10 +411,9 @@ export async function getLoSDisplayResult(
   if (!fleetLoS) return null;
 
   const level = hqLevel ?? await getHQLevel();
-  const coeffs = await calcFleetLoSMultiCoeff(deckId, [1, 2, 3, 4], level, HQLevelCoefficient.Standard, retreatedShipUids);
-  if (!coeffs) return null;
+  const coeffs = calcLoSForMultipleCoefficients(fleetLoS, [1, 2, 3, 4], level);
 
-  const hqPenalty = Math.ceil(HQLevelCoefficient.Standard * level);
+  const hqPenalty = calcHQLevelPenalty(level);
 
   return {
     coeff1: coeffs.get(1) ?? 0,

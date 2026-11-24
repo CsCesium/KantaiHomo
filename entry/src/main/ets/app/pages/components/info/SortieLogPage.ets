@@ -10,6 +10,7 @@ import {
 import { ShipItem } from '../../../../features/panel/type';
 import { PanelColors, hpColor } from '../../../../features/panel/panelConfig';
 import { airStateName, airStateColor } from '../../../../features/panel/airStateUi';
+import { battleDropLabel } from '../../../../features/panel/battleDrop';
 import ShipRow from '../panel/bottom/rows/ShipRow';
 import {
   fleetShipItems,
@@ -146,7 +147,7 @@ export default struct SortieLogPage {
       case 'rank':
         return `${row.rank} ${displayRank(row.rank)} ${this.rowResultLabel(row)}`;
       case 'drop':
-        return row.dropShipName ?? '';
+        return battleDropLabel(row.dropShipName, row.dropItemId);
       default:
         return '';
     }
@@ -226,7 +227,7 @@ export default struct SortieLogPage {
     this.dRank = record.rank;
     this.dCompleteVictory = isCompleteVictory(record);
     this.dStartedAt = record.startedAt;
-    this.dDropName = record.dropShipName ?? '';
+    this.dDropName = battleDropLabel(record.dropShipName, record.dropItemId);
     this.dFriendMain = fleetShipItems(record, false);
     this.dFriendEscort = fleetShipItems(record, true);
     this.dEnemyMain = enemyMainViews(record);
@@ -566,7 +567,7 @@ export default struct SortieLogPage {
   }
 
   @Builder
-  private ListRow(row: BattleRecordRow) {
+  private ListRow(row: BattleRecordRow, dropLabel: string) {
     Row({ space: 8 }) {
       // 详情入口 icon（点击切换到详情页）
       Button({ type: ButtonType.Normal, stateEffect: true }) {
@@ -620,10 +621,9 @@ export default struct SortieLogPage {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-      // 捞船
-      Text(row.dropShipName && row.dropShipName.length > 0 ? row.dropShipName : '—')
+      Text(dropLabel || '—')
         .fontSize(12)
-        .fontColor(row.dropShipName && row.dropShipName.length > 0 ? COLOR_FRIEND : COLOR_MUTED)
+        .fontColor(dropLabel ? COLOR_FRIEND : COLOR_MUTED)
         .layoutWeight(2)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -656,7 +656,7 @@ export default struct SortieLogPage {
       List() {
         ForEach(this.visibleRows, (row: BattleRecordRow) => {
           ListItem() {
-            this.ListRow(row)
+            this.ListRow(row, battleDropLabel(row.dropShipName, row.dropItemId))
           }
         }, (row: BattleRecordRow) => row.id)
       }
@@ -958,7 +958,7 @@ export default struct SortieLogPage {
 
       Row({ space: 12 }) {
         Text(formatMmDdHhMm(this.dStartedAt)).fontSize(11).fontColor(COLOR_MUTED)
-        Text(this.dDropName.length > 0 ? `捞船：${this.dDropName}` : '捞船：无')
+        Text(`掉落：${this.dDropName || '无'}`)
           .fontSize(11)
           .fontColor(this.dDropName.length > 0 ? COLOR_FRIEND : COLOR_MUTED)
           .layoutWeight(1)

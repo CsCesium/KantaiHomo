@@ -196,7 +196,7 @@ export function calcShipFighterPowerFromInfo(info: ShipEquipInfo): ShipFighterPo
     }
 
     // Only calculate equipment that participates in air combat
-    if (!isAirCombatEquip(slot.master.type.equipType)) {
+    if (!isAirCombatEquip(slot.master.type.equipType, slot.master.stats.aa)) {
       continue;
     }
 

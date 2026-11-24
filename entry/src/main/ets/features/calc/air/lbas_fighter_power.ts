@@ -9,6 +9,8 @@
 
 import { SlotItemEquipType, SlotItemMaster } from '../../../domain/models';
 import {
+  FIGHTER_POWER_EQUIP_TYPES,
+  isAswAircraft,
   calcInternalProficiencyBonus,
   getAceBonus,
   calcImprovementBonus,
@@ -27,50 +29,24 @@ export const LBAS_RECON_SLOT_SIZE = 4;
 /** Slot size for heavy bombers */
 export const LBAS_HEAVY_BOMBER_SLOT_SIZE = 9;
 
-/** Equipment types usable in LBAS */
-export const LBAS_EQUIP_TYPES: Set<SlotItemEquipType> = new Set([
-  // Carrier-based aircraft
-  SlotItemEquipType.CarrierFighter,       // Carrier-based Fighter
-  SlotItemEquipType.CarrierDiveBomber,    // Carrier-based Dive Bomber
-  SlotItemEquipType.CarrierTorpedoBomber, // Carrier-based Torpedo Bomber
-  SlotItemEquipType.CarrierRecon,         // Carrier-based Recon
-
-  // Seaplanes
-  SlotItemEquipType.SeaplaneRecon,        // Seaplane Recon
-  SlotItemEquipType.SeaplaneBomber,       // Seaplane Bomber
-  SlotItemEquipType.SeaplaneFighter,      // Seaplane Fighter
-
-  // Land-based aircraft
-  SlotItemEquipType.Interceptor,          // Land-based Interceptor
-  SlotItemEquipType.LandAttacker,         // Land-based Attack Aircraft
-  SlotItemEquipType.LandRecon,            // Land-based Recon
-  SlotItemEquipType.HeavyBomber,          // Heavy Bomber
-
-  // Flying boats
-  SlotItemEquipType.LargeFlyingBoat,      // Large Flying Boat
-
-  // Jets
-  SlotItemEquipType.JetFighter,           // Jet Fighter
-  SlotItemEquipType.JetFighterBomber,     // Jet Fighter-Bomber
-  SlotItemEquipType.JetAttacker,          // Jet Attacker
+/** Reconnaissance aircraft participate directly in base air combat. */
+export const LBAS_FIGHTER_POWER_TYPES = new Set<SlotItemEquipType>([
+  ...FIGHTER_POWER_EQUIP_TYPES,
+  SlotItemEquipType.CarrierRecon,
+  SlotItemEquipType.CarrierReconII,
+  SlotItemEquipType.JetRecon,
+  SlotItemEquipType.SeaplaneRecon,
+  SlotItemEquipType.LargeFlyingBoat,
+  SlotItemEquipType.LandRecon,
+  SlotItemEquipType.Interceptor,
+  SlotItemEquipType.LandAttacker,
+  SlotItemEquipType.HeavyBomber,
 ]);
 
-/** LBAS equipment types that participate in air combat */
-export const LBAS_FIGHTER_POWER_TYPES: Set<SlotItemEquipType> = new Set([
-  SlotItemEquipType.CarrierFighter,       // Carrier-based Fighter
-  SlotItemEquipType.CarrierDiveBomber,    // Carrier-based Dive Bomber
-  SlotItemEquipType.CarrierTorpedoBomber, // Carrier-based Torpedo Bomber
-  SlotItemEquipType.CarrierRecon,         // Carrier-based Recon
-  SlotItemEquipType.SeaplaneRecon,        // Seaplane Recon
-  SlotItemEquipType.SeaplaneBomber,       // Seaplane Bomber
-  SlotItemEquipType.SeaplaneFighter,      // Seaplane Fighter
-  SlotItemEquipType.Interceptor,          // Land-based Interceptor
-  SlotItemEquipType.LandAttacker,         // Land-based Attack Aircraft
-  SlotItemEquipType.HeavyBomber,          // Heavy Bomber
-  SlotItemEquipType.LargeFlyingBoat,      // Large Flying Boat
-  SlotItemEquipType.JetFighter,           // Jet Fighter
-  SlotItemEquipType.JetFighterBomber,     // Jet Fighter-Bomber
-  SlotItemEquipType.JetAttacker,          // Jet Attacker
+export const LBAS_EQUIP_TYPES = new Set<SlotItemEquipType>([
+  ...LBAS_FIGHTER_POWER_TYPES,
+  SlotItemEquipType.Autogyro,
+  SlotItemEquipType.AntiSubPatrol,
 ]);
 
 /** Interceptor types (have interception/anti-bomber stats) */
@@ -80,6 +56,8 @@ export const INTERCEPTOR_TYPES: Set<SlotItemEquipType> = new Set([
 
 /** Reconnaissance aircraft types (for defense bonus and range extension) */
 export const LBAS_RECON_TYPES: Set<SlotItemEquipType> = new Set([
+  SlotItemEquipType.CarrierReconII,
+  SlotItemEquipType.JetRecon,
   SlotItemEquipType.CarrierRecon,         // Carrier-based Recon
   SlotItemEquipType.SeaplaneRecon,        // Seaplane Recon
   SlotItemEquipType.LandRecon,            // Land-based Recon
@@ -103,11 +81,12 @@ export function getLbasSortieReconBonus(equipType: SlotItemEquipType, los: numbe
 
 /** Get the air-defense fighter-power multiplier supplied by reconnaissance. */
 export function getLbasDefenseReconBonus(equipType: SlotItemEquipType, los: number): number {
-  if (equipType === SlotItemEquipType.CarrierRecon) {
+  if (equipType === SlotItemEquipType.CarrierRecon || equipType === SlotItemEquipType.CarrierReconII ||
+    equipType === SlotItemEquipType.JetRecon) {
     return los >= 9 ? 1.30 : 1.20;
   }
   if (equipType === SlotItemEquipType.LandRecon) {
-    if (los >= 9) return 1.23;
+    if (los >= 9) return 1.24;
     if (los >= 8) return 1.18;
     return 1.0;
   }
@@ -267,8 +246,8 @@ export function getLbasSlotSize(equipType: SlotItemEquipType): number {
 /**
  * Check if equipment participates in LBAS air combat
  */
-export function isLbasAirCombatEquip(equipType: SlotItemEquipType): boolean {
-  return LBAS_FIGHTER_POWER_TYPES.has(equipType);
+export function isLbasAirCombatEquip(equipType: SlotItemEquipType, aa: number = 0): boolean {
+  return LBAS_FIGHTER_POWER_TYPES.has(equipType) || (isAswAircraft(equipType) && aa > 0);
 }
 
 // ==================== Core Calculation Functions ====================
@@ -284,27 +263,7 @@ export function calcLbasSortieFighterPower(
   level: number = 0,
   proficiency: number = 7,
 ): number {
-  const equipType = master.type.equipType;
-
-  if (!isLbasAirCombatEquip(equipType) || slotSize <= 0) {
-    return 0;
-  }
-
-  const baseAA = master.stats.aa;
-  const interception = getInterception(master);
-
-  // Improvement bonus
-  const improvementBonus = calcImprovementBonus(equipType, master.id, level);
-
-  // Effective AA = AA + Improvement + Interception*1.5
-  const effectiveAA = baseAA + improvementBonus + interception * 1.5;
-
-  // Proficiency bonus
-  const aceBonus = getAceBonus(equipType, proficiency);
-  const internalBonus = calcInternalProficiencyBonus(proficiency, false);
-  const profBonus = aceBonus + internalBonus;
-
-  return Math.floor(effectiveAA * Math.sqrt(slotSize) + profBonus);
+  return calcLbasSortieFighterPowerRange(master, slotSize, level, proficiency).max;
 }
 
 /** Calculate the possible LBAS sortie fighter-power range for a displayed proficiency level. */
@@ -315,7 +274,7 @@ export function calcLbasSortieFighterPowerRange(
   proficiency: number = 7,
 ): { min: number; max: number } {
   const equipType = master.type.equipType;
-  if (!isLbasAirCombatEquip(equipType) || slotSize <= 0) {
+  if (!isLbasAirCombatEquip(equipType, master.stats.aa) || slotSize <= 0) {
     return { min: 0, max: 0 };
   }
 
@@ -341,28 +300,7 @@ export function calcLbasDefenseFighterPower(
   level: number = 0,
   proficiency: number = 7,
 ): number {
-  const equipType = master.type.equipType;
-
-  if (!isLbasAirCombatEquip(equipType) || slotSize <= 0) {
-    return 0;
-  }
-
-  const baseAA = master.stats.aa;
-  const interception = getInterception(master);
-  const antiBomber = getAntiBomber(master);
-
-  // Improvement bonus
-  const improvementBonus = calcImprovementBonus(equipType, master.id, level);
-
-  // Effective AA = AA + Improvement + Interception + AntiBomber*2
-  const effectiveAA = baseAA + improvementBonus + interception + antiBomber * 2;
-
-  // Proficiency bonus
-  const aceBonus = getAceBonus(equipType, proficiency);
-  const internalBonus = calcInternalProficiencyBonus(proficiency, false);
-  const profBonus = aceBonus + internalBonus;
-
-  return Math.floor(effectiveAA * Math.sqrt(slotSize) + profBonus);
+  return calcLbasDefenseFighterPowerRange(master, slotSize, level, proficiency).max;
 }
 
 /** Calculate the possible LBAS defense fighter-power range for a displayed proficiency level. */
@@ -373,7 +311,7 @@ export function calcLbasDefenseFighterPowerRange(
   proficiency: number = 7,
 ): { min: number; max: number } {
   const equipType = master.type.equipType;
-  if (!isLbasAirCombatEquip(equipType) || slotSize <= 0) {
+  if (!isLbasAirCombatEquip(equipType, master.stats.aa) || slotSize <= 0) {
     return { min: 0, max: 0 };
   }
 
@@ -528,12 +466,14 @@ export function calcLbasAirCorpsFighterPower(
   }
 
   // Apply reconnaissance multipliers after summing and flooring each squadron.
-  totalSortie = Math.floor(totalSortie * maxSortieReconBonus);
-  totalSortieMin = Math.floor(totalSortieMin * maxSortieReconBonus);
-  totalSortieMax = Math.floor(totalSortieMax * maxSortieReconBonus);
-  totalDefense = Math.floor(totalDefense * maxDefenseReconBonus);
-  totalDefenseMin = Math.floor(totalDefenseMin * maxDefenseReconBonus);
-  totalDefenseMax = Math.floor(totalDefenseMax * maxDefenseReconBonus);
+  const sortiePercent = Math.round(maxSortieReconBonus * 100);
+  const defensePercent = Math.round(maxDefenseReconBonus * 100);
+  totalSortie = Math.floor(totalSortie * sortiePercent / 100);
+  totalSortieMin = Math.floor(totalSortieMin * sortiePercent / 100);
+  totalSortieMax = Math.floor(totalSortieMax * sortiePercent / 100);
+  totalDefense = Math.floor(totalDefense * defensePercent / 100);
+  totalDefenseMin = Math.floor(totalDefenseMin * defensePercent / 100);
+  totalDefenseMax = Math.floor(totalDefenseMax * defensePercent / 100);
 
   return {
     airCorpsId,
@@ -558,7 +498,7 @@ export function calcLbasAirCorpsFighterPower(
 /**
  * Quick calculation for max proficiency interceptor sortie fighter power
  *
- * Fighter Power = (AA + Interception*1.5) * sqrt(18) + 25
+ * Fighter Power = (AA + Interception*1.5) * sqrt(18) + 22 + sqrt(12)
  */
 export function calcInterceptorSortieFPMax(
   aa: number,
@@ -567,13 +507,13 @@ export function calcInterceptorSortieFPMax(
 ): number {
   if (slotSize <= 0) return 0;
   const effectiveAA = aa + interception * 1.5;
-  return Math.floor(effectiveAA * Math.sqrt(slotSize) + 25);
+  return Math.floor(effectiveAA * Math.sqrt(slotSize) + 22 + Math.sqrt(12));
 }
 
 /**
  * Quick calculation for max proficiency interceptor defense fighter power
  *
- * Fighter Power = (AA + Interception + AntiBomber*2) * sqrt(18) + 25
+ * Fighter Power = (AA + Interception + AntiBomber*2) * sqrt(18) + 22 + sqrt(12)
  */
 export function calcInterceptorDefenseFPMax(
   aa: number,
@@ -583,7 +523,7 @@ export function calcInterceptorDefenseFPMax(
 ): number {
   if (slotSize <= 0) return 0;
   const effectiveAA = aa + interception + antiBomber * 2;
-  return Math.floor(effectiveAA * Math.sqrt(slotSize) + 25);
+  return Math.floor(effectiveAA * Math.sqrt(slotSize) + 22 + Math.sqrt(12));
 }
 
 /**
@@ -617,7 +557,7 @@ export const COMMON_RECON_BONUS = {
   /** Type 2 Land-based Recon */
   TYPE_2_LAND_RECON: { masterId: 311, bonus: 1.18 },
   /** Type 2 Land-based Recon (Skilled) */
-  TYPE_2_LAND_RECON_SKILLED: { masterId: 312, bonus: 1.23 },
+  TYPE_2_LAND_RECON_SKILLED: { masterId: 312, bonus: 1.24 },
   /** Prototype Keiun (Carrier Recon) */
   PROTOTYPE_KEIUN: { masterId: 151, bonus: 1.30 },
   /** Type 2 Flying Boat */

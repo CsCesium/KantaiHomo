@@ -659,6 +659,7 @@ class BattleHandler implements Handler {
         dropShipId: normalizedResult.drop?.shipId,
         dropShipName: normalizedResult.drop?.shipName,
         dropItemId: normalizedResult.drop?.itemId,
+        dropItemName: normalizedResult.drop?.itemName,
         baseExp: normalizedResult.exp.base,
       });
       updateBattleResult(resultSnapshot);

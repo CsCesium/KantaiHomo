@@ -133,8 +133,8 @@ export const LOS_IMPROVEMENT_COEFFICIENT: Record<LoSEquipCategory, number> = {
   [LoSEquipCategory.SeaplaneFighter]: 0,
   [LoSEquipCategory.SubmarineEquip]: 0,
   [LoSEquipCategory.Autogyro]: 0,
-  [LoSEquipCategory.ASWPatrol]: 0,
-  [LoSEquipCategory.LargeFlyingBoat]: 0,
+  [LoSEquipCategory.ASWPatrol]: 1,
+  [LoSEquipCategory.LargeFlyingBoat]: 1.2,
   [LoSEquipCategory.CommandFacility]: 0,
   [LoSEquipCategory.AviationPersonnel]: 0,
   [LoSEquipCategory.SurfacePersonnel]: 0,
@@ -171,7 +171,7 @@ export const EQUIP_TYPE_TO_LOS_CATEGORY: Map<number, LoSEquipCategory> = new Map
   // Fighters
   [6, LoSEquipCategory.CarrierFighter],     // 艦上戦闘機
   [45, LoSEquipCategory.SeaplaneFighter],   // 水上戦闘機
-  [56, LoSEquipCategory.JetFighterBomber],  // 噴式戦闘爆撃機
+  [57, LoSEquipCategory.JetFighterBomber],  // 噴式戦闘爆撃機
 
   // Bombers
   [7, LoSEquipCategory.CarrierDiveBomber],  // 艦上爆撃機
@@ -197,7 +197,7 @@ export const EQUIP_TYPE_TO_LOS_CATEGORY: Map<number, LoSEquipCategory> = new Map
   [26, LoSEquipCategory.ASWPatrol],         // 対潜哨戒機
 
   // Flying Boat
-  [33, LoSEquipCategory.LargeFlyingBoat],   // 大型飛行艇
+  [41, LoSEquipCategory.LargeFlyingBoat],   // 大型飛行艇
 
   // Sonar
   [14, LoSEquipCategory.Sonar],             // ソナー
@@ -219,26 +219,15 @@ export const EQUIP_TYPE_TO_LOS_CATEGORY: Map<number, LoSEquipCategory> = new Map
   // Main Gun
   [1, LoSEquipCategory.SmallMainGun],       // 小口径主砲
 
-  // Night Aircraft
-  [45, LoSEquipCategory.NightFighter],      // 夜間戦闘機 (shares type with seaplane fighter)
-  [46, LoSEquipCategory.NightTorpedoBomber], // 夜間攻撃機
+  [49, LoSEquipCategory.CarrierRecon],      // Land and jet recon share carrier recon coefficients
+  [59, LoSEquipCategory.CarrierRecon],
+  [58, LoSEquipCategory.CarrierTorpedoBomber],
+  [91, LoSEquipCategory.JetFighterBomber],
 ]);
 
-/**
- * Night aircraft equipment IDs (need special handling)
- * These share type IDs with other categories
- */
-export const NIGHT_FIGHTER_IDS: Set<number> = new Set([
-  153, // F6F-3N
-  154, // F6F-5N
-  // Add more as needed
-]);
-
-export const NIGHT_TORPEDO_BOMBER_IDS: Set<number> = new Set([
-  254, // TBM-3D
-  255, // TBM-3W+3S
-  // Add more as needed
-]);
+// Night aircraft retain the coefficients of their underlying equipment type.
+export const NIGHT_FIGHTER_IDS: Set<number> = new Set([254, 255, 338, 339, 473]);
+export const NIGHT_TORPEDO_BOMBER_IDS: Set<number> = new Set([257, 344, 345, 373, 374, 389, 545]);
 
 // ==================== HQ Level Penalty ====================
 
@@ -299,7 +288,7 @@ export interface BranchPointInfo {
  */
 export const BRANCH_POINT_COEFFICIENTS: BranchPointInfo[] = [
   // World 1
-  { mapId: '1-6', node: 'M', coefficient: 4, hqCoefficient: HQLevelCoefficient.Reduced },
+  { mapId: '1-6', node: 'M', coefficient: 3, hqCoefficient: HQLevelCoefficient.Reduced },
 
   // World 2
   { mapId: '2-5', node: 'I', coefficient: 1, requiredLoS: 34, hqCoefficient: HQLevelCoefficient.Standard },
@@ -308,18 +297,20 @@ export const BRANCH_POINT_COEFFICIENTS: BranchPointInfo[] = [
   { mapId: '3-5', node: 'G', coefficient: 4, hqCoefficient: HQLevelCoefficient.Reduced },
 
   // World 5
-  { mapId: '5-2', node: 'F', coefficient: 3, hqCoefficient: HQLevelCoefficient.Reduced },
-  { mapId: '5-5', node: 'I', coefficient: 4, hqCoefficient: HQLevelCoefficient.Standard },
+  { mapId: '5-2', node: 'F', coefficient: 2, hqCoefficient: HQLevelCoefficient.Reduced },
+  { mapId: '5-5', node: 'O', coefficient: 2, hqCoefficient: HQLevelCoefficient.Standard },
+  { mapId: '5-5', node: 'P', coefficient: 2, hqCoefficient: HQLevelCoefficient.Standard },
 
   // World 6
-  { mapId: '6-1', node: 'F', coefficient: 4, requiredLoS: 36, hqCoefficient: HQLevelCoefficient.Standard },
-  { mapId: '6-2', node: 'I', coefficient: 4, hqCoefficient: HQLevelCoefficient.Reduced },
-  { mapId: '6-3', node: 'H', coefficient: 4, hqCoefficient: HQLevelCoefficient.Reduced },
+  { mapId: '6-1', node: 'G', coefficient: 4, requiredLoS: 16, hqCoefficient: HQLevelCoefficient.Standard },
+  // At H the threshold depends on whether the fleet has a submarine tender.
+  { mapId: '6-1', node: 'H', coefficient: 4, hqCoefficient: HQLevelCoefficient.Standard },
+  { mapId: '6-2', node: 'I', coefficient: 3, hqCoefficient: HQLevelCoefficient.Reduced },
+  { mapId: '6-3', node: 'H', coefficient: 3, hqCoefficient: HQLevelCoefficient.Reduced },
   { mapId: '6-5', node: 'G', coefficient: 3, requiredLoS: 50, hqCoefficient: HQLevelCoefficient.Standard },
 
   // World 7
   { mapId: '7-2', node: 'I', coefficient: 4, hqCoefficient: HQLevelCoefficient.Standard },
-  { mapId: '7-3', node: 'E', coefficient: 4, hqCoefficient: HQLevelCoefficient.Standard },
 ];
 
 /**
@@ -379,4 +370,4 @@ export const DEFAULT_HQ_LEVEL = 120;
 export const FLEET_SIZE_ADJUSTMENT_BASE = 6;
 
 /** Fleet size adjustment for striking force */
-export const STRIKING_FORCE_SIZE_ADJUSTMENT_BASE = 7;
+export const STRIKING_FORCE_SIZE_ADJUSTMENT_BASE = FLEET_SIZE_ADJUSTMENT_BASE;

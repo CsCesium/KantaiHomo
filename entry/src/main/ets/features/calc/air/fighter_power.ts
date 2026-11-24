@@ -17,11 +17,9 @@ export const FIGHTER_POWER_EQUIP_TYPES: Set<SlotItemEquipType> = new Set([
   SlotItemEquipType.CarrierTorpedoBomber, // Carrier-based Torpedo Bomber
   SlotItemEquipType.SeaplaneBomber,       // Seaplane Bomber
   SlotItemEquipType.SeaplaneFighter,      // Seaplane Fighter
-  SlotItemEquipType.Interceptor,          // Land-based Interceptor
-  SlotItemEquipType.LandAttacker,         // Land-based Attack Aircraft
-  SlotItemEquipType.HeavyBomber,          // Heavy Bomber
-  SlotItemEquipType.JetFighter,           // Jet Fighter
+  SlotItemEquipType.JetFighter,
   SlotItemEquipType.JetFighterBomber,     // Jet Fighter-Bomber
+  SlotItemEquipType.JetFighterBomberII,   // Jet Fighter-Bomber (II)
   SlotItemEquipType.JetAttacker,          // Jet Attacker
 ]);
 
@@ -29,6 +27,7 @@ export const FIGHTER_POWER_EQUIP_TYPES: Set<SlotItemEquipType> = new Set([
 export const FIGHTER_TYPES: Set<SlotItemEquipType> = new Set([
   SlotItemEquipType.CarrierFighter,   // Carrier-based Fighter
   SlotItemEquipType.SeaplaneFighter,  // Seaplane Fighter
+  SlotItemEquipType.JetFighter,       // Jet Fighter
   SlotItemEquipType.Interceptor,      // Land-based Interceptor
 ]);
 
@@ -44,7 +43,7 @@ export const ATTACKER_BOMBER_TYPES: Set<SlotItemEquipType> = new Set([
   SlotItemEquipType.LandAttacker,         // Land-based Attack Aircraft
   SlotItemEquipType.HeavyBomber,          // Heavy Bomber
   SlotItemEquipType.JetFighterBomber,     // Jet Fighter-Bomber
-  SlotItemEquipType.JetFighter,           // Jet Fighter
+  SlotItemEquipType.JetFighterBomberII,   // Jet Fighter-Bomber (II)
   SlotItemEquipType.JetAttacker,          // Jet Attacker
 ]);
 
@@ -236,8 +235,12 @@ export interface AirStateResult {
 /**
  * Check if equipment participates in air combat
  */
-export function isAirCombatEquip(equipType: SlotItemEquipType): boolean {
-  return FIGHTER_POWER_EQUIP_TYPES.has(equipType);
+export function isAirCombatEquip(equipType: SlotItemEquipType, aa: number = 0): boolean {
+  return FIGHTER_POWER_EQUIP_TYPES.has(equipType) || (isAswAircraft(equipType) && aa > 0);
+}
+
+export function isAswAircraft(equipType: SlotItemEquipType): boolean {
+  return equipType === SlotItemEquipType.AntiSubPatrol || equipType === SlotItemEquipType.Autogyro;
 }
 
 /**
@@ -282,8 +285,9 @@ export function calcImprovementBonus(
     return specialCoefficient * level;
   }
 
-  // Fighter/Seaplane Fighter/Interceptor
-  if (isFighterType(equipType)) {
+  // Land recon shares the linear fighter improvement.
+  if (equipType === SlotItemEquipType.LargeFlyingBoat) return 0.15 * level;
+  if (equipType === SlotItemEquipType.LandRecon || isFighterType(equipType)) {
     return 0.2 * level;
   }
 
@@ -307,7 +311,7 @@ export function calcImprovementBonus(
 export function getAceBonus(equipType: SlotItemEquipType, proficiency: number): number {
   const level = Math.max(0, Math.min(7, proficiency));
 
-  if (isFighterType(equipType)) {
+  if (isFighterType(equipType) || isAswAircraft(equipType)) {
     return FIGHTER_ACE_BONUS[level];
   }
 
@@ -353,7 +357,7 @@ export function calcSlotFighterPower(
   const baseAA = master.stats.aa;
 
   // If not air combat equipment or slot size is 0
-  if (!isAirCombatEquip(equipType) || slotSize <= 0) {
+  if (!isAirCombatEquip(equipType, baseAA) || slotSize <= 0) {
     return {
       masterId,
       name: master.name,
@@ -426,7 +430,7 @@ export function calcFighterPowerSimple(
   level: number = 0,
   proficiency: number = 7,
 ): number {
-  if (!isAirCombatEquip(equipType) || slotSize <= 0) {
+  if (!isAirCombatEquip(equipType, aa) || slotSize <= 0) {
     return 0;
   }
 
@@ -447,8 +451,8 @@ export function calcFighterPowerSimple(
  *
  * Air Supremacy: friendly >= enemy * 3
  * Air Superiority: friendly >= enemy * 1.5
- * Air Parity: friendly >= enemy * 2/3
- * Air Denial: friendly >= enemy * 1/3
+ * Air Parity: friendly > enemy * 2/3
+ * Air Denial: friendly > enemy * 1/3
  * Air Incapability: otherwise
  */
 export function determineAirState(friendFP: number, enemyFP: number): AirState {
@@ -464,11 +468,11 @@ export function determineAirState(friendFP: number, enemyFP: number): AirState {
     return AirState.Superiority;
   }
 
-  if (friendFP * 3 >= enemyFP * 2) {
+  if (friendFP * 3 > enemyFP * 2) {
     return AirState.Parity;
   }
 
-  if (friendFP * 3 >= enemyFP) {
+  if (friendFP * 3 > enemyFP) {
     return AirState.Denial;
   }
 
@@ -488,8 +492,8 @@ export function calcAirStateThresholds(enemyFP: number): {
   return {
     supremacy: enemy * 3,
     superiority: Math.ceil(enemy * 3 / 2),
-    parity: Math.ceil(enemy * 2 / 3),
-    denial: Math.ceil(enemy / 3),
+    parity: enemy > 0 ? Math.floor(enemy * 2 / 3) + 1 : 0,
+    denial: enemy > 0 ? Math.floor(enemy / 3) + 1 : 0,
   };
 }
 
@@ -513,21 +517,21 @@ export function calcAirStateResult(friendFP: number, enemyFP: number): AirStateR
 /**
  * Quick calculation for max proficiency carrier fighter
  *
- * Fighter Power = AA * sqrt(SlotSize) + 25
+ * Fighter Power = AA * sqrt(SlotSize) + 22 + sqrt(12)
  */
 export function calcFighterFPMax(aa: number, slotSize: number): number {
   if (slotSize <= 0) return 0;
-  return Math.floor(aa * Math.sqrt(slotSize) + 25);
+  return Math.floor(aa * Math.sqrt(slotSize) + 22 + Math.sqrt(12));
 }
 
 /**
  * Quick calculation for max proficiency seaplane bomber
  *
- * Fighter Power = AA * sqrt(SlotSize) + 9
+ * Fighter Power = AA * sqrt(SlotSize) + 6 + sqrt(12)
  */
 export function calcSeaplaneBomberFPMax(aa: number, slotSize: number): number {
   if (slotSize <= 0) return 0;
-  return Math.floor(aa * Math.sqrt(slotSize) + 9);
+  return Math.floor(aa * Math.sqrt(slotSize) + 6 + Math.sqrt(12));
 }
 
 /**

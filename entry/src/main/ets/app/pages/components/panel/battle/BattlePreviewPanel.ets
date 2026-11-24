@@ -10,6 +10,7 @@ import {
 import { FormationNameJP, EngagementNameJP, Formation, Engagement } from '../../../../../domain/models';
 import AerialCombatPanel from './AerialCombatPanel';
 import { battleMvpLabel, battleMvpShips } from '../../../../../features/panel/battleMvp';
+import { battleDropLabel } from '../../../../../features/panel/battleDrop';
 import { silhouetteTintMatrix } from '../../../../../features/panel/planeIconColor';
 
 // ── pure helpers (no ArkUI APIs) ──────────────────────────────────────────
@@ -824,7 +825,7 @@ export default struct BattlePreviewPanel {
    *   Row 1: [map+cell (left)] [rank letter (center, large+bold)] [air state (right)]
    *   Row 2: [MVP]  [drop]  [exp (right)]
    */
-  @Builder ResultHeader(snap: BattleResultSnapshot) {
+  @Builder ResultHeader(snap: BattleResultSnapshot, dropLabel: string) {
     Column({ space: 0 }) {
       // Row 1: three-column centering for rank
       Row() {
@@ -875,10 +876,12 @@ export default struct BattlePreviewPanel {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
-        Text(snap.dropShipName ? `掉落: ${snap.dropShipName}` : '掉落: 无')
+        Text(`掉落: ${dropLabel || '无'}`)
           .fontSize(PanelDimens.fontSm)
-          .fontColor(snap.dropShipName ? PanelColors.hpOk : PanelColors.txtMuted)
-        Blank().layoutWeight(1)
+          .fontColor(dropLabel ? PanelColors.hpOk : PanelColors.txtMuted)
+          .layoutWeight(2)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
         if (snap.baseExp !== undefined) {
           Text(`経験+${snap.baseExp}`)
             .fontSize(PanelDimens.fontSm)
@@ -1106,7 +1109,8 @@ export default struct BattlePreviewPanel {
   @Builder
   ResultContent() {
     if (this.resultSnap) {
-      this.ResultHeader(this.resultSnap)
+      this.ResultHeader(this.resultSnap, battleDropLabel(this.resultSnap.dropShipName,
+        this.resultSnap.dropItemId, this.resultSnap.dropItemName))
 
       Scroll() {
         Column() {

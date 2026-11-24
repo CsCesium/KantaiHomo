@@ -4,11 +4,10 @@ import {
   getShipTypeTP,
   getSpecialShipTP,
   getEquipmentTP,
-  isConsumableTPEquipment,
   getVictoryMultiplier,
   VictoryRank,
   isCombinedFleet
-} from "..";
+} from "./tp_types";
 
 /** Equipment info for TP calculation */
 export interface TPEquipInfo {
@@ -139,6 +138,7 @@ export function calcShipTP(
   isHeavilyDamaged: boolean = false,
   isRetreated: boolean = false,
   shipName?: string,
+  equipTypes?: ReadonlyMap<number, number>,
 ): ShipTPResult {
   const contributesToTP = !isHeavilyDamaged && !isRetreated;
 
@@ -155,9 +155,9 @@ export function calcShipTP(
 
   if (contributesToTP) {
     for (const masterId of equipMasterIds) {
-      const tp = getEquipmentTP(masterId);
+      const tp = getEquipmentTP(masterId, equipTypes?.get(masterId));
       if (tp > 0) {
-        const mayBeConsumed = isConsumableTPEquipment(masterId);
+        const mayBeConsumed = tp === 1;
         equipmentDetails.push({ masterId, tp, mayBeConsumed });
         equipmentTP += tp;
         if (mayBeConsumed) {
@@ -206,7 +206,7 @@ export function calcFleetTP(
   for (const ship of ships) {
     if (ship.contributesToTP) {
       totalShipTypeTP += ship.shipTypeTP;
-      totalSpecialBonusTP += ship.specialBonusTP;
+      totalSpecialBonusTP = Math.max(totalSpecialBonusTP, ship.specialBonusTP);
       totalEquipmentTP += ship.equipmentTP;
       contributingShipCount++;
       if (ship.hasConsumableEquipment) {
@@ -218,7 +218,7 @@ export function calcFleetTP(
   }
 
   const baseTP = totalShipTypeTP + totalSpecialBonusTP + totalEquipmentTP;
-  const aVictoryTP = Math.floor(baseTP * getVictoryMultiplier(VictoryRank.A));
+  const aVictoryTP = calcTPForVictory(baseTP, VictoryRank.A);
 
   return {
     deckId,
@@ -245,8 +245,10 @@ export function calcCombinedFleetTP(
   escortFleet: FleetTPResult,
   fleetType: FleetType = FleetType.TransportEscort,
 ): CombinedFleetTPResult {
-  const combinedBaseTP = mainFleet.baseTP + escortFleet.baseTP;
-  const combinedAVictoryTP = Math.floor(combinedBaseTP * getVictoryMultiplier(VictoryRank.A));
+  // Both deck summaries include their own embedded landing craft.
+  const duplicateBonus = Math.min(mainFleet.totalSpecialBonusTP, escortFleet.totalSpecialBonusTP);
+  const combinedBaseTP = mainFleet.baseTP + escortFleet.baseTP - duplicateBonus;
+  const combinedAVictoryTP = calcTPForVictory(combinedBaseTP, VictoryRank.A);
 
   return {
     fleetType,
@@ -323,7 +325,7 @@ export function calcTPForVictory(baseTP: number, rank: VictoryRank): number {
   if (multiplier === 0) {
     return 0; // Transport fails below A victory
   }
-  return Math.floor(baseTP * multiplier);
+  return rank === VictoryRank.A ? Math.floor(baseTP * 7 / 10) : Math.floor(baseTP);
 }
 
 /**
@@ -356,7 +358,7 @@ export function calcTPNeededToOneClear(
   }
   // baseTP * multiplier >= remainingGauge
   // baseTP >= remainingGauge / multiplier
-  return Math.ceil(remainingGauge / multiplier);
+  return rank === VictoryRank.A ? Math.ceil(remainingGauge * 10 / 7) : Math.ceil(remainingGauge);
 }
 
 /**
@@ -414,24 +416,16 @@ export function getTPBreakdown(result: FleetTPResult): TPBreakdown {
   let rationTP = 0;
   let otherEquipmentTP = 0;
 
-  // Drum Can ID
-  const DRUM_CAN_ID = 75;
-  // Type 2 Amphibious ID
-  const TYPE_2_AMPHIBIOUS_ID = 167;
-  // Combat ration IDs
-  const RATION_IDS = new Set([145, 241, 150]);
-  // Daihatsu IDs (all 8 TP equipment except drum can and type 2)
-  const DAIHATSU_IDS = new Set([68, 166, 193, 230, 409, 436, 355, 494, 495, 449, 482]);
-
+  // Ordinary transport equipment categories have distinct S-rank TP values.
   for (const ship of result.ships) {
     for (const equip of ship.equipmentDetails) {
-      if (equip.masterId === DRUM_CAN_ID) {
+      if (equip.tp === 5) {
         drumCanTP += equip.tp;
-      } else if (DAIHATSU_IDS.has(equip.masterId)) {
+      } else if (equip.tp === 8) {
         daihatsuTP += equip.tp;
-      } else if (equip.masterId === TYPE_2_AMPHIBIOUS_ID) {
+      } else if (equip.tp === 2) {
         type2AmphibiousTP += equip.tp;
-      } else if (RATION_IDS.has(equip.masterId)) {
+      } else if (equip.tp === 1) {
         rationTP += equip.tp;
       } else {
         otherEquipmentTP += equip.tp;

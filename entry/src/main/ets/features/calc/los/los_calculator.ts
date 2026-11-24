@@ -324,7 +324,7 @@ export function calcHQLevelPenalty(
   hqLevel: number,
   coefficient: HQLevelCoefficient = HQLevelCoefficient.Standard,
 ): number {
-  return Math.ceil(coefficient * hqLevel);
+  return Math.ceil(Math.round(coefficient * 100) * hqLevel / 100);
 }
 
 /**
@@ -375,7 +375,8 @@ export function calcCombinedLoSScore(
   hqLevel: number = DEFAULT_HQ_LEVEL,
   hqPenaltyCoefficient: HQLevelCoefficient = HQLevelCoefficient.Standard,
 ): LoSCalculationResult {
-  const hqLevelPenalty = calcHQLevelPenalty(hqLevel, hqPenaltyCoefficient);
+  // The combined score is the sum of two independently scored fleets.
+  const hqLevelPenalty = 2 * calcHQLevelPenalty(hqLevel, hqPenaltyCoefficient);
 
   // Combined totals
   const totalBaseLoS = mainFleetResult.totalBaseLoS + escortFleetResult.totalBaseLoS;
