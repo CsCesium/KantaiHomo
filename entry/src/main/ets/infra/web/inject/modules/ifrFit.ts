@@ -69,7 +69,7 @@ window.__safeInject('iframeFit', function () {
     for (var i = 0; i < list.length; i++) {
       var n = list[i], src = '';
       try { src = n.getAttribute('src') || n.src || ''; } catch(_) {}
-      if (/kcs|osapi\\.dmm\\.com|854854/.test(src) || /kcs/.test((n.id || ''))) {
+      if (/kcs|osapi\\.(?:games\\.)?dmm\\.com|854854/.test(src) || /kcs/.test((n.id || ''))) {
         return { el: n, mode: 'ifr' };
       }
     }

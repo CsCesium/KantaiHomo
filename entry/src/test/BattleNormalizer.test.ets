@@ -2,13 +2,14 @@ import { describe, it, expect } from '@ohos/hypium';
 import { normalizeBattleSegment } from '../main/ets/domain/models/normalizer/battle';
 import { normalizeBattleResult } from '../main/ets/domain/models/normalizer/battle_result';
 import { battleDropLabel } from '../main/ets/features/panel/battleDrop';
-import { updateUseItemMasterNames } from '../main/ets/features/state/game_state';
+import { clearGameState, recordUseItemDrop, updateUseItemMasterNames, updateUseItems } from '../main/ets/features/state/game_state';
 import { predictEnemyNightFleet } from '../main/ets/features/state/enemy_night_fleet';
 import { BattleSimulator } from '../main/ets/features/simulator/core';
 
 export default function battleNormalizerTest() {
   describe('battleNormalizer', () => {
     it('shows seasonal drops after the ship and also when no ship drops', 0, () => {
+      clearGameState();
       updateUseItemMasterNames([{ id: 68, name: '秋刀魚' }, { id: 85, name: 'お米' }]);
       const raw = {
         api_win_rank: 'S', api_get_exp: 0, api_get_base_exp: 0, api_get_ship_exp: [], api_get_exp_lvup: [],
@@ -17,12 +18,22 @@ export default function battleNormalizerTest() {
         api_get_useitem: { api_useitem_id: 68 },
       };
       const drop = normalizeBattleResult({ api_result: 1, api_result_msg: '成功', api_data: raw }).drop;
+      recordUseItemDrop(68);
       expect(battleDropLabel(drop?.shipName, drop?.itemId, drop?.itemName)).assertEqual('吹雪 · 秋刀魚');
-      expect(battleDropLabel(null, 85)).assertEqual('お米');
+      updateUseItems([{ itemId: 68, count: 4 }]);
+      recordUseItemDrop(68);
+      expect(battleDropLabel(drop?.shipName, drop?.itemId, drop?.itemName)).assertEqual('吹雪 · 秋刀魚(5)');
+      recordUseItemDrop(68);
+      expect(battleDropLabel(null, 68)).assertEqual('秋刀魚(6)');
+      recordUseItemDrop(85);
+      expect(battleDropLabel(null, 85)).assertEqual('お米(1)');
+      updateUseItems([]);
+      expect(battleDropLabel(null, 68)).assertEqual('秋刀魚(0)');
       expect(battleDropLabel('吹雪', null)).assertEqual('吹雪');
       expect(battleDropLabel(null, null)).assertEqual('');
-      expect(battleDropLabel(null, 9999, '新道具')).assertEqual('新道具');
-      expect(battleDropLabel(null, 9999)).assertEqual('道具 #9999');
+      expect(battleDropLabel(null, 9999, '新道具')).assertEqual('新道具(0)');
+      expect(battleDropLabel(null, 9999)).assertEqual('道具 #9999(0)');
+      clearGameState();
     });
 
     it('normalizes base air raid air state and damage', 0, () => {

@@ -20,6 +20,7 @@ export type EventType =
     | 'SLOTITEMS_UPDATE'
   // Require Info (login full-state push: admiral + kdocks + useitems)
     | 'REQUIRE_INFO_UPDATE'
+    | 'USEITEMS_UPDATE'
   // Expedition
     | 'EXPEDITION_START'
     | 'EXPEDITION_UPDATE'

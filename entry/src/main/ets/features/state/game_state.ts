@@ -96,7 +96,7 @@ class GameStateManager {
   private state: GameState = {
     admiral: null,
     materials: null,
-    useItemCounts: new Map(),
+    useItemCounts: null,
     sortieResourceGains: null,
     decks: [],
     combinedFleetType: 0,
@@ -233,9 +233,21 @@ class GameStateManager {
     this.notifyListeners('materials');
   }
 
-  /** 按道具 ID 查询数量（无数据时返回 0）。 */
+  getKnownUseItemCount(itemId: number): number | undefined {
+    const counts = this.state.useItemCounts;
+    return counts ? (counts.get(itemId) ?? 0) : undefined;
+  }
+
   getUseItemCount(itemId: number): number {
-    return this.state.useItemCounts.get(itemId) ?? 0;
+    return this.getKnownUseItemCount(itemId) ?? 0;
+  }
+
+  recordUseItemDrop(itemId: number): void {
+    const counts = this.state.useItemCounts;
+    if (!counts || itemId <= 0) return;
+    counts.set(itemId, (counts.get(itemId) ?? 0) + 1);
+    this.state.lastUpdatedAt = Date.now();
+    this.notifyListeners('materials');
   }
 
   patchMaterials(update: {
@@ -1352,7 +1364,7 @@ class GameStateManager {
     this.state = {
       admiral: null,
       materials: null,
-      useItemCounts: new Map(),
+      useItemCounts: null,
       sortieResourceGains: null,
       decks: [],
       combinedFleetType: 0,
@@ -2050,7 +2062,9 @@ export const updateAdmiral = (admiral: Admiral) => gameStateManager.updateAdmira
 export const updateMaterials = (materials: Materials) => gameStateManager.updateMaterials(materials);
 export const updateUseItems = (items: ReadonlyArray<{ itemId: number; count: number }>) =>
   gameStateManager.updateUseItems(items);
+export const getKnownUseItemCount = (itemId: number) => gameStateManager.getKnownUseItemCount(itemId);
 export const getUseItemCount = (itemId: number): number => gameStateManager.getUseItemCount(itemId);
+export const recordUseItemDrop = (itemId: number) => gameStateManager.recordUseItemDrop(itemId);
 export const updateUseItemMasterNames = (items: ReadonlyArray<{ id: number; name: string }>) =>
   gameStateManager.updateUseItemMasterNames(items);
 export const getUseItemMasterName = (id: number): string => gameStateManager.getUseItemMasterName(id);

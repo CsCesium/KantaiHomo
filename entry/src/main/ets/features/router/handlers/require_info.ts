@@ -6,13 +6,17 @@ import type { Handler, HandlerEvent, PersistDeps } from '../persist/type';
 
 class RequireInfoPersistHandler implements Handler {
   async handle(ev: HandlerEvent, deps: PersistDeps): Promise<void> {
+    if (ev.type === 'USEITEMS_UPDATE') {
+      updateUseItems(ev.payload);
+      return;
+    }
     if (ev.type !== 'REQUIRE_INFO_UPDATE') return;
 
     const payload = (ev as RequireInfoUpdateEvent).payload;
 
     updateAdmiral(payload.admiral);
     updateKdocks(payload.kdocks);
-    updateUseItems(payload.useItems);
+    if (payload.useItems) updateUseItems(payload.useItems);
 
     if (deps.repos?.admiral) {
       await deps.repos.admiral.upsert(admiralToRow(payload.admiral));
@@ -27,8 +31,10 @@ class RequireInfoPersistHandler implements Handler {
       console.warn('[persist][REQUIRE_INFO_UPDATE] build repo missing');
     }
 
-    console.info(`[require_info] admiral + ${payload.kdocks.length} kdock(s); useItems=${payload.useItems.length}`);
+    console.info(`[require_info] admiral + ${payload.kdocks.length} kdock(s); useItems=${payload.useItems?.length ?? 'absent'}`);
   }
 }
 
-registerHandler('REQUIRE_INFO_UPDATE', new RequireInfoPersistHandler());
+const handler = new RequireInfoPersistHandler();
+registerHandler('REQUIRE_INFO_UPDATE', handler);
+registerHandler('USEITEMS_UPDATE', handler);

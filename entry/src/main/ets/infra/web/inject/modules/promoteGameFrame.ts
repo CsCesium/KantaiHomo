@@ -13,8 +13,10 @@ export const promoteGameFrameSnippet: string = `
     } catch (e) { return u; }
   }
   function inShell(){ try { return /^https?:\\/\\/play\\.games\\.dmm\\.com\\/game\\/kancolle/i.test(String(location.href||'')); } catch(e){ return false; } }
-  function inGadget(){ try { return /^https?:\\/\\/osapi\\.dmm\\.com\\/gadgets\\/ifr/i.test(String(location.href||'')); } catch(e){ return false; } }
-  function inKcs2Top(){ try { return /\\/kcs2\\//i.test(String(location.href||'')) && (window===window.top); } catch(e){ return false; } }
+  function isGadget(url){
+    return /^https?:\\/\\/osapi\\.(?:games\\.)?dmm\\.com\\/gadgets\\/ifr(?:[?#]|$)/i.test(url);
+  }
+  function inKcs2Top(){ return window === window.top && /^\\/kcs2\\//i.test(location.pathname); }
   function hasManualReloadMarker(){
     try {
       return /(?:^|[#&?])hmFullReload=/.test(String(location.hash||'')) ||
@@ -24,10 +26,7 @@ export const promoteGameFrameSnippet: string = `
 
   __safe('promoteGameFrame', function(){
     try {
-      if (inKcs2Top()) {
-        try { console.log('[promote] already on kcs2:', location.href); } catch(_) {}
-        return;
-      }
+      if (inKcs2Top()) return;
 
       var KEY='__hm_promote_last_v2';
       var manualReload=hasManualReloadMarker();
@@ -55,28 +54,18 @@ export const promoteGameFrameSnippet: string = `
       }
 
       function pickTarget(){
-        // S1: play.games.dmm.com -> gadgets
-        if (inShell()) {
-          var f = document.querySelector('iframe#game_frame, iframe[src*="osapi.dmm.com/gadgets/ifr"]');
-          if (f) {
-            var s = f.getAttribute('src') || '';
-            if (!s) { try { s = f.src || ''; } catch(e){} }
-            if (s) return { target: withManualReloadMarker(absUrl(s)), reason: 'gadgets@play' };
-          }
-        }
-        // S2: osapi.dmm.com/gadgets/ifr -> kcs2
-        if (inGadget()) {
-          var list = document.getElementsByTagName('iframe');
-          for (var i=0;i<list.length;i++){
-            var t=''; try { t = list[i].getAttribute('src') || list[i].src || ''; } catch(e){}
-            if (t && /\\/kcs2\\//i.test(t)) return { target: withManualReloadMarker(absUrl(t)), reason: 'kcs2@gadgets' };
-          }
-        }
-        // Fallback：任意页优先找 gadgets
+        // Both DMM gadget hosts embed the game alongside a separate news frame.
+        var gadget = isGadget(location.href);
         var frames = document.getElementsByTagName('iframe');
-        for (var j=0;j<frames.length;j++){
-          var u=''; try { u = frames[j].getAttribute('src') || frames[j].src || ''; } catch(e){}
-          if (u && /osapi\\.dmm\\.com\\/gadgets\\/ifr/i.test(u)) return { target: withManualReloadMarker(absUrl(u)), reason: 'gadgets@fallback' };
+        for (var i=0;i<frames.length;i++){
+          var u = absUrl(frames[i].getAttribute('src') || frames[i].src || '');
+          if (gadget) {
+            if (/^https?:\\/\\/[a-z0-9-]+\\.kancolle-server\\.com\\/kcs2\\//i.test(u)) {
+              return { target: withManualReloadMarker(u), reason: 'kcs2@gadgets' };
+            }
+          } else if (isGadget(u)) {
+            return { target: withManualReloadMarker(u), reason: inShell() ? 'gadgets@play' : 'gadgets@fallback' };
+          }
         }
         return null;
       }
@@ -84,10 +73,10 @@ export const promoteGameFrameSnippet: string = `
       var decided=false;
       function navigate(t){
         if (!t || decided) return;
-        if (!manualReload && last === t.target) { try { console.log('[promote] skip same target:', t.target); } catch(_) {} return; }
+        if (!manualReload && last === t.target) return;
         decided=true;
         try { sessionStorage.setItem(KEY, t.target); } catch(e){}
-        try { console.warn('[promote] navigating to ('+t.reason+'):', t.target); } catch(_) {}
+        try { console.log('[promote] navigating to ' + t.reason); } catch(_) {}
         location.href = t.target;
       }
       function maybe(){ if (!decided){ var t = pickTarget(); if (t) navigate(t); } }

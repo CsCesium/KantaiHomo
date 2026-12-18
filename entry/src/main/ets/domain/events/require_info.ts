@@ -6,9 +6,10 @@ import { PayloadEvent } from "./type"
 export interface RequireInfoUpdatePayload {
   admiral: Admiral
   kdocks: Kdock[]
-  useItems: UseItemStack[]
+  useItems?: UseItemStack[]
 }
 
 export type RequireInfoUpdateEvent = PayloadEvent<'REQUIRE_INFO_UPDATE', RequireInfoUpdatePayload>
 
-export type AnyRequireInfoEvt = RequireInfoUpdateEvent
+export type UseItemsUpdateEvent = PayloadEvent<'USEITEMS_UPDATE', UseItemStack[]>
+export type AnyRequireInfoEvt = RequireInfoUpdateEvent | UseItemsUpdateEvent

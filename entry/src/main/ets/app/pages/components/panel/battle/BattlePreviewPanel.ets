@@ -200,6 +200,7 @@ export default struct BattlePreviewPanel {
   @Param singleColumn: boolean = false;
   @Local statusSnap: BattleStatusSnapshot | null = null;
   @Local resultSnap: BattleResultSnapshot | null = null;
+  @Local private dropLabel: string = '';
   @Local battleRenderKey: string = 'empty';
   @Local viewFriendMain: FleetBattleStatus | null = null;
   @Local viewFriendEscort: FleetBattleStatus | null = null;
@@ -216,6 +217,8 @@ export default struct BattlePreviewPanel {
     this.unsubscribe = subscribeGameState((changeType, _state) => {
       if (changeType === 'battle' || changeType === 'ships' || changeType === 'all') {
         this.refreshBattleSnapshots();
+      } else if (changeType === 'materials' && this.resultSnap?.dropItemId) {
+        this.refreshDropLabel(this.resultSnap);
       }
     });
   }
@@ -227,11 +230,16 @@ export default struct BattlePreviewPanel {
     }
   }
 
+  private refreshDropLabel(result: BattleResultSnapshot | null): void {
+    this.dropLabel = battleDropLabel(result?.dropShipName, result?.dropItemId, result?.dropItemName);
+  }
+
   private refreshBattleSnapshots(): void {
     const status = getBattleStatus();
     const result = getBattleResult();
     this.statusSnap = status;
     this.resultSnap = result;
+    this.refreshDropLabel(result);
     const escapeKey = escapedRenderSuffix();
 
     if (result) {
@@ -825,7 +833,7 @@ export default struct BattlePreviewPanel {
    *   Row 1: [map+cell (left)] [rank letter (center, large+bold)] [air state (right)]
    *   Row 2: [MVP]  [drop]  [exp (right)]
    */
-  @Builder ResultHeader(snap: BattleResultSnapshot, dropLabel: string) {
+  @Builder ResultHeader(snap: BattleResultSnapshot) {
     Column({ space: 0 }) {
       // Row 1: three-column centering for rank
       Row() {
@@ -868,25 +876,27 @@ export default struct BattlePreviewPanel {
 
       // Row 2: MVP + drop + base exp
       Row({ space: 8 }) {
-        if (battleMvpLabel(snap)) {
-          Text(`MVP: ${battleMvpLabel(snap)}`)
-            .fontSize(PanelDimens.fontSm)
-            .fontColor('#FFD700')
-            .layoutWeight(1)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        Text(`掉落: ${dropLabel || '无'}`)
+        Text(battleMvpLabel(snap) ? `MVP: ${battleMvpLabel(snap)}` : '')
           .fontSize(PanelDimens.fontSm)
-          .fontColor(dropLabel ? PanelColors.hpOk : PanelColors.txtMuted)
-          .layoutWeight(2)
+          .fontColor('#FFD700')
+          .layoutWeight(1)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (snap.baseExp !== undefined) {
-          Text(`経験+${snap.baseExp}`)
-            .fontSize(PanelDimens.fontSm)
-            .fontColor(PanelColors.stat)
-        }
+        Text(`掉落: ${this.dropLabel || '无'}`)
+          .fontSize(PanelDimens.fontSm)
+          .fontColor(this.dropLabel ? PanelColors.hpOk : PanelColors.txtMuted)
+          .layoutWeight(2)
+          .textAlign(TextAlign.Center)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .ellipsisMode(EllipsisMode.CENTER)
+        Text(snap.baseExp !== undefined ? `経験+${snap.baseExp}` : '')
+          .fontSize(PanelDimens.fontSm)
+          .fontColor(PanelColors.stat)
+          .layoutWeight(1)
+          .textAlign(TextAlign.End)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .width('100%')
       .height(22)
@@ -1109,8 +1119,7 @@ export default struct BattlePreviewPanel {
   @Builder
   ResultContent() {
     if (this.resultSnap) {
-      this.ResultHeader(this.resultSnap, battleDropLabel(this.resultSnap.dropShipName,
-        this.resultSnap.dropItemId, this.resultSnap.dropItemName))
+      this.ResultHeader(this.resultSnap)
 
       Scroll() {
         Column() {

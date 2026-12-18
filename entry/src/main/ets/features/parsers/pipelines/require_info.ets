@@ -4,7 +4,7 @@ import { DumpPipeline, ParseResult, registerPipeline } from '../pipeline';
 
 export const requireInfoPipeline: DumpPipeline = {
   name: 'require_info',
-  match: (url) => url.includes('/api_get_member/require_info'),
+  match: (url) => url.includes('/api_get_member/require_info') || url.includes('/api_get_member/useitem'),
 
   parse: (dump: ApiDump): ParseResult | null => {
     const evts = parseRequireInfo(dump);

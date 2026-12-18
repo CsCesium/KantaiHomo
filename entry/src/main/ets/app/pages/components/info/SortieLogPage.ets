@@ -627,6 +627,7 @@ export default struct SortieLogPage {
         .layoutWeight(2)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .ellipsisMode(EllipsisMode.CENTER)
         .textAlign(TextAlign.Center)
     }
     .width('100%')
@@ -964,6 +965,7 @@ export default struct SortieLogPage {
           .layoutWeight(1)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .ellipsisMode(EllipsisMode.CENTER)
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)

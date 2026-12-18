@@ -212,7 +212,10 @@ test('interceptor serves PNG with no-store headers and ignores non-GET/unknown r
 
 test('GameWeb honors enable switch independently of cache and gives mods first priority', () => {
   const source = fs.readFileSync(path.join(root, 'infra/web/components/GameWeb.ets'), 'utf8');
-  const callback = source.split('.onInterceptRequest(')[1].split('.onPageBegin')[0].trim().slice(0, -1);
+  // Extract only the interceptor, regardless of which Web event follows it.
+  const match = source.match(/^([ \t]*)\.onInterceptRequest\(([\s\S]*?\n\1})\)/m);
+  assert.ok(match, 'GameWeb should register an interceptor');
+  const callback = match[2];
   const output = ts.transpileModule('var callback = ' + callback, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
   const context = { shipModsEnabled: false, resourceCacheEnabled: true, resourceCacheAudioEnabled: false,
     shouldBlock: () => false, createEmptyResp: () => 'blocked', shipModInterceptor: () => 'mod', gameAssetInterceptor: () => 'cache' };

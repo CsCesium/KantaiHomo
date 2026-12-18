@@ -20,9 +20,9 @@ const RULES: EndpointRule[] = [
 //                  Update this array when the game ships a new client bundle.
 // RANK_SEED      — inline array in __drawRanking, stable across releases.
 // ─────────────────────────────────────────────────────────────────────────────
-// Verified 2026-11-10 against official main.js (Last-Modified: 2026-10-30).
-// SHA-256: 112ba72efcdc74272688169d32e68d6d43d2ff1d603761721d58f9f60d8bfa4f
-const PORT_API_SEED = [5560, 8863, 7748, 8399, 9742, 7258, 3474, 6103, 7002, 2282]
+// Official main.js, Last-Modified: 2026-11-24T11:24:01Z.
+// SHA-256: 8b54f05aa4f683b1a46c658beb039591fcae9a9e8a6e3c71539572a084c961af
+const PORT_API_SEED = [3765, 2833, 2153, 3235, 2641, 8027, 8468, 7463, 8954, 9362]
 const RANK_SEED     = [8931, 1201, 1156, 5061, 4569, 4732, 3779, 4568, 5695, 4619, 4912, 5669, 6586]
 
 // Confirmed obfuscated field names from RecordRankingModel.SetAll (current client):

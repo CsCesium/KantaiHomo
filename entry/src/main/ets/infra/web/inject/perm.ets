@@ -16,7 +16,7 @@ export const KCS_HOSTS: Array<string> = (() => {
 })();
 
 /** DMM 相关域 */
-export const DMM_HOSTS: Array<string> = ['www.dmm.com', 'osapi.dmm.com'];
+export const DMM_HOSTS: Array<string> = ['www.dmm.com', 'osapi.dmm.com', 'osapi.games.dmm.com'];
 
 export function buildProxyPermissionJson(extraHosts: Array<string>): string {
   const allowHosts: Array<string> = ([] as Array<string>)

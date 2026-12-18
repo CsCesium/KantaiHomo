@@ -23,7 +23,7 @@ const TRANSIENT_HTTP_ERRORS: number[] = [408, 429, 500, 502, 503, 504];
 
 function isGameEntry(url: string): boolean {
   return /^https?:\/\/play\.games\.dmm\.com\/game\/kancolle(?:[?#]|$)/i.test(url) ||
-    /^https?:\/\/osapi\.dmm\.com\/gadgets\/ifr(?:[?#]|$)/i.test(url) ||
+    /^https?:\/\/osapi\.(?:games\.)?dmm\.com\/gadgets\/ifr(?:[?#]|$)/i.test(url) ||
     /^https?:\/\/[a-z0-9-]+\.kancolle-server\.com\/kcs2\/index\.php(?:[?#]|$)/i.test(url);
 }
 

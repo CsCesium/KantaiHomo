@@ -180,8 +180,8 @@ export interface GameState {
   admiral: AdmiralSnapshot | null;
   /** 资源 */
   materials: MaterialsSnapshot | null;
-  /** 道具数量缓存 (useitem id -> count) */
-  useItemCounts: Map<number, number>;
+  /** 道具数量缓存；null 表示尚未收到库存快照。 */
+  useItemCounts: Map<number, number> | null;
   /** 本次出击累计获得的资源；null 表示未在出击中或暂未获得 */
   sortieResourceGains: SortieResourceGains | null;
   /** 四个舰队 */

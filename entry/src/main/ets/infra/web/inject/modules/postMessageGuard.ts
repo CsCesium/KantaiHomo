@@ -19,8 +19,8 @@ export const postMessageGuardSnippet: string = `
 
       function guarded(message, targetOrigin, transfer){
         try {
-          if (typeof targetOrigin === 'string' && /osapi\\.dmm\\.com/i.test(targetOrigin)) {
-            targetOrigin = '*'; // 或改为 location.origin
+          if (typeof targetOrigin === 'string' && /^https?:\\/\\/osapi\\.(?:games\\.)?dmm\\.com(?:\\/|$)/i.test(targetOrigin)) {
+            targetOrigin = location.origin;
           }
           return orig.call(this, message, targetOrigin, transfer);
         } catch (e) {

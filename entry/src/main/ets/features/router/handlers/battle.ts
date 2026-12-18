@@ -20,7 +20,7 @@ import type { BattleResultEscapeCandidate } from '../../../domain/models';
 import { getSortieContext, setSortieContext, clearSortieContext, enrichPredictionWithShipInfo, checkTaihaAdvanceRisk } from '../../../domain/service';
 import { buildDayBattleStatus, buildNightBattleStatus, buildBattleResultSnapshot } from '../../state/battle_state';
 import { updateBattleStatus, updateBattleResult, getShipSpecialEquip, getDeck, getDeckShips, getSlotItemMasterId, isShipEscaped,
-  markSpecialAttackTriggeredShips } from '../../state/game_state';
+  markSpecialAttackTriggeredShips, recordUseItemDrop } from '../../state/game_state';
 import type { ShipState } from '../../state/type';
 import { registerHandler } from '../persist/registry';
 import { Handler, HandlerEvent, PersistDeps } from '../persist/type';
@@ -552,6 +552,9 @@ class BattleHandler implements Handler {
     deps: PersistDeps
   ): Promise<void> {
     const { isPractice, result: normalizedResult } = payload;
+    if (!isPractice && normalizedResult.drop?.itemId) {
+      recordUseItemDrop(normalizedResult.drop.itemId);
+    }
 
     // 1. 获取出击上下文
     const context = getSortieContext();

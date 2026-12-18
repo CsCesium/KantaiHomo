@@ -2,6 +2,44 @@
 
 English | [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.1.4 - 2026-12-18
+
+Compared with `v1.1.3`. See the [release notes](RELEASE_NOTES-1.1.4.md#english).
+
+### Fixed
+
+- Support both `osapi.games.dmm.com` and `osapi.dmm.com`. When DMM loads
+  the game and news in separate frames, the app opens the game as the main page
+  and listens for API responses there. This fixes a black screen and stale
+  fleet, resource, and equipment data after entering port.
+- Preserve navigation parameters and the full-reload marker across redirects.
+  Navigation logs omit signed URLs.
+- Keep known inventory counts when a response omits the item list. The app
+  also refreshes counts from the separate inventory endpoint.
+- Updated ranking score decoding and retained support for legacy plain-text scores.
+
+### Added
+
+- Game entry errors show the host and error code. Temporary network failures and
+  selected HTTP errors trigger up to three retries, with delays of 2, 5, and 10
+  seconds. You can stop retries or reload manually. Certificate errors require
+  manual action. Failed asset and API requests leave the game running.
+- Battle results, sortie logs, and battle details show both ship and item drops.
+  The drop filter also matches item names. Once inventory syncs, parentheses
+  show the current count. Sortie drops update the count and practice battles do not.
+
+### Calculation changes
+
+- Air power uses separate aircraft eligibility rules for fleets and land bases.
+  Fixed fractional proficiency bonuses, land-based reconnaissance defense
+  multipliers, and air states at exactly one third and two thirds of enemy air power.
+- Corrected line-of-sight equipment categories, improvement bonuses, and selected
+  map branch coefficients. Striking forces use a six-slot baseline. Combined
+  fleets score the main and escort fleets separately before adding the results.
+- Transport points exclude heavily damaged and evacuated ships. Corrected
+  ship and equipment contributions and removed duplicate built-in landing craft
+  bonuses. Combined fleets round A-rank transport points once after summing both fleets.
+
 ## 1.1.3 - 2026-10-15
 
 Compared with `v1.1.2`.

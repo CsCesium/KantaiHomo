@@ -259,9 +259,13 @@ test('expedition countdown handles elapsed, subsecond and cross-midnight returns
 });
 
 test('dashboard quests include completed rewards while existing quest panels keep their filter', () => {
-  const Quest = componentLogic(`${panelRoot}QuestPanel.ets`);
+  const { questCategoryPriority } = compile(fs.readFileSync(path.join(root, 'features/panel/panelConfig.ts'), 'utf8'), {
+    require: () => ({}),
+  });
+  const Quest = componentLogic(`${panelRoot}QuestPanel.ets`, { questCategoryPriority });
   const h = new Quest();
-  h.quests = [{ questId: 1, state: 1 }, { questId: 2, state: 2 }, { questId: 3, state: 3 }];
+  h.quests = [{ questId: 1, state: 1, category: 1 }, { questId: 3, state: 3, category: 4 },
+    { questId: 2, state: 2, category: 2 }];
   h.includeCompleted = false;
   assert.deepEqual(Array.from(h.visibleQuests(), quest => quest.questId), [2]);
   h.includeCompleted = true;

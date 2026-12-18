@@ -6,14 +6,73 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const ts = require(process.argv[2] || 'typescript');
 const root = path.resolve(__dirname, '../entry/src/main/ets/infra/web');
-const exportsObj = {};
-vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root, 'loadRecovery.ts'), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
-}).outputText, { exports: exportsObj });
-const { WebLoadRecovery } = exportsObj;
+function load(file) {
+  const exports = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
+  }).outputText, { exports });
+  return exports;
+}
+const { WebLoadRecovery } = load('loadRecovery.ts');
+const { promoteGameFrameSnippet } = load('inject/modules/promoteGameFrame.ts');
+const { postMessageGuardSnippet } = load('inject/modules/postMessageGuard.ts');
 const home = 'https://play.games.dmm.com/game/kancolle';
 const gadget = 'https://osapi.dmm.com/gadgets/ifr?st=SECRET#rpctoken=SECRET';
+const gamesGadget = 'https://osapi.games.dmm.com/gadgets/ifr?st=SECRET#rpctoken=SECRET';
 const game = 'https://w01y.kancolle-server.com/kcs2/index.php?api_token=SECRET';
+const news = 'https://w00g.kancolle-server.com/kcscontents/news/';
+
+function promote(url, sources) {
+  const location = new URL(url);
+  const logs = [];
+  const log = (...args) => logs.push(args.join(' '));
+  const frames = sources.map(src => ({ src, getAttribute: () => src }));
+  const window = { addEventListener() {} };
+  window.top = window;
+  vm.runInNewContext(promoteGameFrameSnippet, {
+    window, location, console: { log, warn: log },
+    document: { getElementsByTagName: () => frames, addEventListener() {} },
+    setTimeout: fn => fn(), setInterval() {},
+  });
+  assert.ok(!logs.join(' ').includes('SECRET'), 'signed URLs must not appear in console logs');
+  return location.href;
+}
+
+test('both DMM containers promote the game above the news frame and preserve signed URLs', () => {
+  for (const container of [gadget, gamesGadget]) {
+    const entry = promote(home, ['about:blank', container.slice('https:'.length)]);
+    assert.equal(entry, container);
+    assert.equal(promote(entry, [news, game]), game);
+    assert.equal(promote(game, [container]), game);
+  }
+});
+
+test('manual full reload carries its marker through the new gadget and keeps the token fragment', () => {
+  const entry = promote(home + '#hmFullReload=1', [gamesGadget]);
+  assert.ok(entry.startsWith(gamesGadget + '&hmFullReload='));
+  assert.ok(promote(entry, [game, news]).startsWith(game + '#hmFullReload='));
+});
+
+test('lookalike hosts and paths cannot trigger a game navigation', () => {
+  for (const url of ['https://osapi.games.dmm.com.evil.example/gadgets/ifr',
+    'https://osapi.games.dmm.com/gadgets/ifr-other', 'https://example.org/?next=' + gamesGadget]) {
+    assert.equal(promote(home, [url]), home);
+    assert.equal(promote(url, [game]), url);
+  }
+  assert.equal(promote(gamesGadget, [news, 'https://example.org/kcs2/index.php']), gamesGadget);
+});
+
+test('promoted game redirects messages for either DMM container to its own origin', () => {
+  const location = new URL(game);
+  const window = { postMessage: (_msg, target) => target };
+  window.top = window;
+  vm.runInNewContext(postMessageGuardSnippet, { window, location });
+  for (const container of [gadget, gamesGadget]) {
+    assert.equal(window.postMessage('test', new URL(container).origin), location.origin);
+  }
+  const other = 'https://osapi.games.dmm.com.evil.example';
+  assert.equal(window.postMessage('test', other), other);
+});
 function failure(overrides = {}) {
   return { url: gadget, mainFrame: true, method: 'GET', kind: 'network', code: -100, ...overrides };
 }
@@ -124,6 +183,10 @@ test('manual retry resets an exhausted budget and clears stale error', () => {
 });
 
 test('only transient failures on known GET game documents auto retry', () => {
+  const games = harness();
+  games.recovery.receive(failure({ url: gamesGadget }));
+  assert.equal(games.state.phase, 'waiting');
+  assert.equal(games.fire(), 2000);
   for (const err of [
     failure({ code: -200 }), // certificate error
     failure({ kind: 'http', code: 401 }), failure({ kind: 'http', code: 403 }),
@@ -131,6 +194,8 @@ test('only transient failures on known GET game documents auto retry', () => {
     failure({ url: 'https://accounts.dmm.com/login' }),
     failure({ url: 'https://osapi.dmm.com.evil.example/gadgets/ifr' }),
     failure({ url: 'https://osapi.dmm.com/gadgets/ifr-other' }),
+    failure({ url: 'https://osapi.games.dmm.com.evil.example/gadgets/ifr' }),
+    failure({ url: 'https://osapi.games.dmm.com/gadgets/ifr-other' }),
     failure({ url: 'https://w01y.kancolle-server.com/kcsapi/api_port/port' }),
   ]) {
     const h = harness(); h.recovery.receive(err);

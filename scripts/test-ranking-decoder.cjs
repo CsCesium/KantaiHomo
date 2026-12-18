@@ -39,11 +39,9 @@ function row(rank, score, nickname = 'テスト提督') {
     api_pcumlrymlujh: 1, api_itslcqtmrxtf: 0 };
 }
 
-// Fixed vectors from the official main.js last modified 2026-10-30T08:47:27Z.
-// SHA-256: 112ba72efcdc74272688169d32e68d6d43d2ff1d603761721d58f9f60d8bfa4f
-// PORT_API_SEED: [5560,8863,7748,8399,9742,7258,3474,6103,7002,2282].
-const VIEWER_SCORES = [821459980, 1314335968, 1150043972, 1239657788, 1448756692,
-  1075365792, 507811624, 911073796, 1045494520, 328583992];
+// Fixed vectors for the official main.js last modified 2026-11-24T11:24:01Z.
+const VIEWER_SCORES = [552618532, 418197808, 313648356, 477940352, 388326536,
+  1194850880, 1254593424, 1105237064, 1329271604, 1389014148];
 
 test('current encrypted ranking scores decode for all ten viewer account suffixes', () => {
   for (let suffix = 0; suffix < 10; suffix++) {
@@ -60,21 +58,21 @@ test('current encrypted ranking scores decode for all ten viewer account suffixe
 
 test('all thirteen ranking seed positions preserve low and zero scores', () => {
   const parse = harness(1000007);
-  const scores = [6740012, 6557988, 29019774, 26477355, 27710592, 22360343,
-    27307504, 34392105, 28175900, 30262832, 35272518, 41379838, 56658264];
+  const scores = [8176408, 7955592, 35204316, 32120070, 33616128, 27125662,
+    33127136, 41721570, 34180600, 36712288, 42789612, 50198492, 68732976];
   const events = parse(dump(scores.map((score, index) => row(index + 1, score))));
   assert.equal(events[0].payload.entries.length, 13);
   events[0].payload.entries.forEach((entry, index) => {
     assert.equal(entry.senka, index + 1, `rank ${index + 1}`);
   });
   // The official encoder's rank-1, viewer-suffix-7 representation of zero.
-  assert.equal(parse(dump([row(1, 6666751)]))[0].payload.entries[0].senka, 0);
+  assert.equal(parse(dump([row(1, 8087534)]))[0].payload.entries[0].senka, 0);
 });
 
 test('field-name fallback uses the updated viewer seed when a ranking endpoint changes', () => {
   const parse = harness(1000007);
   const events = parse(dump([{ api_new_rank: 500, api_new_name: '提督', api_new_comment: 'ランキングのコメント',
-    api_new_class: 1, api_new_flag: 0, api_new_score: 2866734284 }], 'new_client_endpoint'));
+    api_new_class: 1, api_new_flag: 0, api_new_score: 3477677656 }], 'new_client_endpoint'));
   assert.equal(events[0].payload.entries[0].rank, 500);
   assert.equal(events[0].payload.entries[0].nickname, '提督');
   assert.equal(events[0].payload.entries[0].senka, 12345);

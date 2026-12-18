@@ -13,7 +13,7 @@ This is an unofficial project and is not affiliated with DMM, C2, or KADOKAWA.
 
 - HarmonyOS app for phone, tablet, and 2in1 devices.
 - Bundle name: `io.github.cesium.kchomo`.
-- Current configured app version: `1.1.3`.
+- [Version 1.1.4 release notes](RELEASE_NOTES-1.1.4.md)
 - Default game URL: `https://play.games.dmm.com/game/kancolle`.
 - Built with ArkTS, ArkWeb, Hvigor, and HarmonyOS SDK 6.x.
 
@@ -21,6 +21,9 @@ This is an unofficial project and is not affiliated with DMM, C2, or KADOKAWA.
 
 - Game launcher and WebView host with DMM login autofill, session persistence,
   logout, cache controls, custom home URL, and custom user agent.
+- Support for both DMM game container domains. Temporary connection failures
+  on game entry pages trigger up to three retries after 2, 5, and 10 seconds.
+  You can stop retries or reload manually. Asset and API errors leave the game running.
 - Responsive game layout with portrait/landscape handling, game scale controls,
   fleet state icons, combined-fleet main/escort switching, automatic striking-force
   selection, bottom panel, and floating overlay.
@@ -39,8 +42,9 @@ This is an unofficial project and is not affiliated with DMM, C2, or KADOKAWA.
 - Battle handling for normal and combined fleets, opening-night and night-to-day
   combat, enemy combined-fleet night targeting, and land-base air-raid damage;
   ship scenarios include carrier night air attacks and current damage-state effects.
-- Battle results show main/escort MVP names and highlight MVP and heavily damaged
-  ships. Aircraft indicators show attacking aircraft after/before stage 2,
+- Battle results and sortie logs show ship and item drops, including current
+  inventory counts when available. Results also highlight MVPs and heavily
+  damaged ships. Aircraft indicators show attacking aircraft after/before stage 2,
   with separate friendly and enemy colors.
 - Information pages for ship, equipment, sortie logs, and equipment improvement
   recipes, plus static data for expedition, equipment classification, and
