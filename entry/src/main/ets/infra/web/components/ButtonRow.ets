@@ -21,6 +21,7 @@ export default struct ButtonRow {
   @Event onOpenRemodelInfo: () => void;
   @Event onOpenExpeditionInfo: () => void;
   @Event onOpenSortieLog: () => void;
+  @Event onOpenRoutePrediction: () => void;
   @Event onOpenResourceLog: () => void;
   @Param lrMode: 'portraitFit' | 'landscapeWithDashboard' = 'landscapeWithDashboard';
   @Param rotateEnabled: boolean = true;
@@ -144,6 +145,7 @@ export default struct ButtonRow {
       { value: '装备', action: () => this.onOpenEquipInfo?.() },
       { value: '改修', action: () => this.onOpenRemodelInfo?.() },
       { value: '远征', action: () => this.onOpenExpeditionInfo?.() },
+      { value: '航线预测', action: () => this.onOpenRoutePrediction?.() },
       { value: '出击日志', action: () => this.onOpenSortieLog?.() },
       { value: '资源日志', action: () => this.onOpenResourceLog?.() },
     ])

@@ -1,0 +1,92 @@
+// node scripts/update-route-data.mjs <snapshot-dir> [--fetch] [start end]
+// KCNav / TsunDB public, aggregate-only data. Never transmit a user's fleet.
+// One atlas + one combined enemy query per map. Keep the raw files outside Git.
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+
+const [dir, ...options] = process.argv.slice(2);
+if (!dir) throw Error('Specify a directory for the downloaded JSON files.');
+const [start = '2026-06-01', end = '2026-12-01'] = options.filter(s => s !== '--fetch');
+assert(/^\d{4}-\d\d-\d\d$/.test(start) && /^\d{4}-\d\d-\d\d$/.test(end) && start < end);
+const base = 'https://tsunkit.net/api/routing/maps/';
+const maps = [];
+const names = {};
+const counts = [6, 5, 5, 5, 6, 5, 5];
+await mkdir(dir, { recursive: true });
+
+async function read(file, path) {
+  const target = join(dir, file + '.json');
+  if (!options.includes('--fetch')) return JSON.parse(await readFile(target, 'utf8')).result;
+  await wait(2000);
+  const response = await fetch(base + path, { signal: AbortSignal.timeout(90000) });
+  if (!response.ok) throw Error(path + ': HTTP ' + response.status);
+  const payload = await response.json();
+  if (payload.error || !payload.result) throw Error(path + ': ' + payload.error);
+  await writeFile(target, JSON.stringify(payload));
+  return payload.result;
+}
+
+for (const [index, count] of counts.entries()) {
+  for (let no = 1; no <= count; no++) {
+    const id = (index + 1) + '-' + no;
+    const { route, spots, mapSet } = await read(id, id);
+    const edges = Object.entries(route).map(([key, [from, to]]) => ({ id: Number(key), from: from ?? '', to }));
+    const ids = edges.filter(e => e.from).map(e => e.id).join(',');
+    const path = id + '/edges/' + ids + '/enemycomps?start=' + start + '&end=' + end;
+    const { entries, entryCount } = await read(id + '-enemies', path);
+    assert(entries.length > 0 && entries.length === entryCount, 'Incomplete enemies for ' + id);
+
+    const battle = new Set(Object.values(route)
+      .filter(([, , kind]) => [4, 5, 7, 10, 11, 13, 15].includes(kind)).map(([, to]) => to));
+    const missing = new Set([...battle].filter(node => !entries.some(e => e.node === node)));
+    // Q1 and T on 5-6 are extremely rare. Never mix the longer sample into
+    // a node that already has records in the standard window.
+    const extraStart = '2025-06-01';
+    const extraEnd = '2026-12-19';
+    if (missing.size) {
+      const extraIds = edges.filter(e => missing.has(e.to)).map(e => e.id).join(',');
+      const extra = await read(id + '-extra', id + '/edges/' + extraIds + '/enemycomps?start=' + extraStart + '&end=' + extraEnd);
+      entries.push(...extra.entries.filter(e => missing.has(e.node)));
+    }
+
+    // Group by ordered fleets and formation. Do not conflate the hit rate of
+    // enemy encounters with a routing probability or an individual drop rate.
+    const groups = new Map();
+    for (const enemy of entries) {
+      assert(enemy.map === id && spots[enemy.node] && enemy.count > 0, 'Unexpected encounter in ' + id);
+      if (!battle.has(enemy.node)) continue; // e.g. a lone report at a resource or manual choice point
+      const main = enemy.mainFleet.map(s => s.id);
+      const escort = enemy.escortFleet.map(s => s.id);
+      for (const ship of [...enemy.mainFleet, ...enemy.escortFleet]) names[ship.id] = ship.name;
+      if (!groups.has(enemy.node)) groups.set(enemy.node, new Map());
+      const group = groups.get(enemy.node);
+      const formation = enemy.formation;
+      const key = JSON.stringify([formation, main, escort]);
+      const item = group.get(key) ?? { formation, main, escort, count: 0 };
+      item.count += enemy.count;
+      group.set(key, item);
+    }
+
+    const nodes = Object.entries(spots).map(([node, [x, y]]) => {
+      const incoming = Object.values(route).find(r => r[1] === node);
+      assert(incoming, id + '/' + node);
+      const enemies = [...(groups.get(node)?.values() ?? [])].sort((a, b) => b.count - a.count);
+      const range = missing.has(node) && enemies.length ? extraStart + ' – ' + extraEnd : undefined;
+      return { id: node, x, y, type: incoming[2], enemies, range };
+    });
+    // Crop only the background out of the player's locally cached image atlas.
+    // The game artwork itself is not part of this dataset.
+    const background = Object.entries(mapSet.frameSet.frames).find(([key, { frame }]) =>
+      !key.includes('point') && frame.w === 1200 && frame.h === 720);
+    assert(background, 'Missing background for ' + id);
+    const { x = 0, y = 0 } = background[1].frame;
+    maps.push({ id, x, y, breakpoints: mapSet.breakpoints, nodes, edges });
+  }
+}
+
+const out = new URL('../entry/src/main/resources/rawfile/data/routes.json', import.meta.url);
+const header = JSON.stringify({ source: 'KCNav/TsunDB', start, end, names }).slice(0, -1);
+await writeFile(out, header + ',"maps":[\n' + maps.map(m => JSON.stringify(m)).join(',\n') + '\n]}\n');
+console.log('Updated', maps.length, 'maps and', Object.keys(names).length, 'enemy ship types.');

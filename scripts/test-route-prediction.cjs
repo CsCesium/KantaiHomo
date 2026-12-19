@@ -1,0 +1,379 @@
+// node scripts/test-route-prediction.cjs [path/to/typescript]
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require(process.argv[2] || 'typescript');
+const root = path.resolve(__dirname, '../entry/src/main');
+const modules = new Map();
+
+function load(name) {
+  if (modules.has(name)) return modules.get(name);
+  const source = fs.readFileSync(name + '.ts', 'utf8');
+  const js = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, esModuleInterop: false },
+  }).outputText;
+  const mod = { exports: {} };
+  modules.set(name, mod.exports);
+  new Function('require', 'module', 'exports', js)(id => load(path.resolve(path.dirname(name), id)), mod, mod.exports);
+  return mod.exports;
+}
+
+const routes = path.join(root, 'ets/features/routePrediction');
+const { predictRoute } = load(path.join(routes, 'predict'));
+const { RouteFleet } = load(path.join(routes, 'fleet'));
+const { ShipType } = load(path.join(root, 'ets/domain/models/enums/ship_type'));
+const atlas = JSON.parse(fs.readFileSync(path.join(root, 'resources/rawfile/data/routes.json'), 'utf8'));
+const map = id => atlas.maps.find(m => m.id === id);
+
+function fleet(types, speed = 10, scores = [40, 80, 100, 120]) {
+  return new RouteFleet(types.split(' ').map(type => ({
+    type: ShipType[type], name: type, speed, equipment: [],
+  })), scores);
+}
+
+test('1-1 first fleet size changes both branch and complete route probabilities', () => {
+  const solo = predictRoute(map('1-1'), fleet('DD'));
+  assert.equal(solo.edges.find(e => e.to === 'C').probability, 0.8);
+  assert.equal(solo.nodes.find(n => n.id === 'A').probability, 1);
+  const full = predictRoute(map('1-1'), fleet('CL DD DD DD DD DD'));
+  assert.deepEqual(full.paths.map(p => [p.nodes.join('-'), p.probability]).sort(),
+    [['1-A-B', 0.45], ['1-A-C', 0.55]]);
+});
+
+test('1-2 speed, 1-5 ship count and 1-6 scouting change the complete course', () => {
+  const fast = predictRoute(map('1-2'), fleet('CVL DD DD DD DD'));
+  assert.deepEqual(fast.paths, [{ nodes: ['1', 'A', 'E'], probability: 1, pending: false }]);
+  const low = predictRoute(map('1-2'), fleet('CVL DD DD DD DD', 5));
+  assert.equal(low.edges.find(e => e.to === 'E' && e.from === 'A').probability, 0.65);
+  const asw = predictRoute(map('1-5'), fleet('DE DE DE DE'));
+  assert.equal(asw.nodes.find(n => n.id === 'J').probability, 1);
+  const m = predictRoute(map('1-6'), fleet('CL DD DD DD DD DD', 10, [0, 0, 29, 0]));
+  assert.equal(m.edges.find(e => e.from === 'G' && e.to === 'F').probability, 1);
+  const upper = predictRoute(map('1-6'), fleet('CA CL DD DD DD DD', 10, [0, 0, 29, 0]));
+  assert.equal(upper.edges.find(e => e.from === 'M' && e.to === 'J').probability, null);
+});
+
+test('2-5 first fleet via C and E uses coefficient 1 at I, including both boundaries', () => {
+  for (const [score, p] of [[30.99, 0], [31, 0.35], [32.99, 0.35], [33, 0.65], [33.99, 0.65], [34, 1]]) {
+    const r = predictRoute(map('2-5'), fleet('CV CVL CL DD DD DD', 10, [score, 99, 99, 99]));
+    assert.equal(r.nodes.find(n => n.id === 'I').probability, 1);
+    assert.equal(r.edges.find(e => e.from === 'I' && e.to === 'O').probability, p);
+    assert.equal(r.paths.every(p => p.nodes.slice(0, 4).join('') === '1CEI'), true);
+  }
+  const other = predictRoute(map('2-5'), fleet('CA CL DD DD DD DD'));
+  assert.deepEqual(other.paths[0].nodes, ['1', 'B', 'F', 'E', 'I', 'O']);
+});
+
+test('2-4 F applies both independent 75% chances to the remaining probability', () => {
+  const r = predictRoute(map('2-4'), fleet('CV CV CVL CL DD DD'));
+  const reach = r.nodes.find(n => n.id === 'F').probability;
+  assert.ok(reach > 0);
+  assert.equal(r.edges.find(e => e.from === 'F' && e.to === 'J').probability / reach, 0.9375);
+});
+
+test('3-2 counts radar ships, not items, and distinguishes fast, fast+ and fastest', () => {
+  for (const [speed, ships, viaE, viaH] of [[10, 1, 0, 0.65], [15, 1, 0.4, 0], [20, 1, 0.4, 0],
+    [20, 4, 1, 0], [15, 0, 0, 1]]) {
+    const base = fleet('CL DD DD DD DD DD', speed);
+    for (let i = 0; i < ships; i++) base.ships[i].equipment = new Array(4).fill({ id: 27, type: 12 });
+    const result = predictRoute(map('3-2'), new RouteFleet(base.ships, base.scores));
+    assert.equal(result.nodes.find(n => n.id === 'E').probability, viaE);
+    assert.equal(result.nodes.find(n => n.id === 'H').probability, viaH);
+    assert.equal(result.nodes.find(n => n.id === 'L').probability, 1);
+  }
+});
+
+test('the overlay follows a fleet change, supports manual branches, and resets choices on map changes', async () => {
+  // Exercise the component lifecycle with a fake ArkUI host, not an API server.
+  const source = fs.readFileSync(path.join(root, 'ets/app/pages/components/info/RoutePredictionPage.ets'), 'utf8');
+  const definition = source.slice(source.indexOf('export default struct'), source.indexOf('@Builder private Header'))
+    .replace('export default struct', 'class').replace(/@(Event|Local) /g, '') + '}';
+  const js = ts.transpileModule(definition, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+  let update;
+  let current = fleet('FBB FBB CV CL DD DD');
+  const data = { ...load(path.join(routes, 'display')), predictRoute,
+    util: { TextDecoder: { create: () => ({ decodeToString: value => value }) } },
+    Scroller: class {}, getGameServerUrl: () => null, getCombinedFleetType: () => 0,
+    firstFleet: async () => current, getMapGauges: () => [{mapId: 56, gaugeNum: 3}],
+    subscribeGameState: fn => { update = fn; return () => { update = null; }; } };
+  const page = new Function(...Object.keys(data), js + ';return new RoutePredictionPage()')(...Object.values(data));
+  page.getUIContext = () => ({ getHostContext: () => ({
+    resourceManager: { getRawFileContent: async () => JSON.stringify(atlas) },
+  }) });
+  page.aboutToAppear();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.current.id, '1-1');
+  page.openMap(map('4-5'));
+  assert.deepEqual(page.pending, ['A', 'C']);
+  for (const [from, to] of [['A','D'], ['C','F'], ['I','J']]) {
+    page.select(from);
+    page.choose(page.outgoing.find(e => e.to === to));
+  }
+  assert.deepEqual(page.pending, []);
+  page.select('H');
+  assert.equal(page.detail.probability, 1);
+  assert.ok(page.encounters > 0);
+  current = fleet('FBB FBB CV CL DD DD', 15);
+  update('ships');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.outgoing.find(e => e.to === 'T').probability, 1);
+  page.openMap(map('5-6'));
+  assert.equal(page.stage, 4);
+  page.openMap(map('4-5'));
+  assert.deepEqual(page.pending, ['A', 'C']);
+  page.aboutToDisappear();
+  assert.equal(update, null);
+});
+
+test('6-2 keeps the arrival at K certain even when the earlier scouting roll has no known odds', () => {
+  const r = predictRoute(map('6-2'), fleet('FBB CV CA CL DD DD', 10, [10, 20, 44, 70]));
+  assert.equal(r.paths.length, 2);
+  assert.ok(r.paths.every(p => p.probability === null));
+  assert.equal(r.nodes.find(n => n.id === 'I').probability, null);
+  assert.equal(r.nodes.find(n => n.id === 'K').probability, 1);
+  const subs = predictRoute(map('7-1'), fleet('SS SS SS SS SS'));
+  assert.equal(subs.nodes.find(n => n.id === 'D').probability, null);
+  assert.equal(subs.edges.find(e => e.from === 'C' && e.to === 'E').probability, 1);
+});
+
+test('every stage terminates, every chosen edge exists, and fully quantified paths conserve probability', () => {
+  const groups = ['DD', 'DE DE DE DE', 'CL DD DD DD DD', 'SS SS SS SS SS AS',
+    'FBB FBB CV CL DD DD', 'CV CVL CL DD DD DD', 'CA CAV DD DD CL AV', 'CV CV CV CV CV CV'];
+  for (const m of atlas.maps) {
+    for (let stage = 1; stage <= m.breakpoints.length + 1; stage++) {
+      const choices = new Map();
+      const layout = predictRoute(m, null, choices, stage);
+      for (const node of layout.nodes.filter(n => n.type === 91)) {
+        const next = layout.edges.find(e => e.from === node.id);
+        if (next) choices.set(node.id, next.to);
+      }
+      for (const types of groups) {
+        for (const speed of [5, 10, 15, 20]) {
+          const result = predictRoute(m, fleet(types, speed), choices, stage);
+          const context = [m.id, stage, types, speed].join(' ');
+          assert.ok(result.paths.length > 0, context);
+          for (const path of result.paths) {
+            assert.ok(!path.pending && new Set(path.nodes).size === path.nodes.length, context);
+            assert.ok(!layout.edges.some(e => e.from === path.nodes.at(-1)), context);
+          }
+          for (const item of result.edges.concat(result.nodes)) {
+            assert.ok(item.probability === null || (item.probability >= 0 && item.probability <= 1 + 1e-10), context);
+          }
+          assert.ok(!result.nodes.some(n => n.reasons.includes('暂无带路规则')), context);
+          if (result.paths.every(p => p.probability !== null)) {
+            assert.ok(Math.abs(1 - result.paths.reduce((sum, p) => sum + p.probability, 0)) < 1e-10, context);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('a busy 2-4 preview still shows a label on each possible outgoing branch at phone width', () => {
+  const { chartLayout } = load(path.join(routes, 'chart'));
+  const result = predictRoute(map('2-4'), fleet('CV CVL CL DD DD DD'));
+  const view = chartLayout(result, 320);
+  assert.equal(view.labels.length, 10); // B, C, F, I and J have two active exits each.
+});
+
+test('4-5 waits for manual turns, remembers F after merging at H, sums edges only after routing', () => {
+  const f = fleet('FBB FBB CV CL DD DD');
+  const waiting = predictRoute(map('4-5'), f);
+  assert.deepEqual(waiting.paths.map(p => p.nodes.at(-1)).sort(), ['A', 'C']);
+  assert.ok(waiting.paths.every(p => p.pending && p.probability === 0.5));
+  const choices = new Map([['A', 'D'], ['C', 'F'], ['I', 'J']]);
+  const r = predictRoute(map('4-5'), f, choices);
+  assert.equal(r.nodes.find(n => n.id === 'H').probability, 1);
+  assert.deepEqual(r.paths.map(p => p.nodes.join('')).sort(), ['1ADHKT', '1CFIJHT']);
+  assert.ok(r.paths.every(p => p.probability === 0.5 && !p.pending));
+  choices.set('C', 'D');
+  const both = predictRoute(map('4-5'), f, choices);
+  assert.equal(both.edges.find(e => e.from === 'D' && e.to === 'H').probability, 1);
+  assert.equal(both.nodes.find(n => n.id === 'K').probability, 1);
+  assert.equal(both.nodes.find(n => n.id === 'T').probability, 1);
+});
+
+test('5-4 counts carriers of transport gear and 5-5 remembers M to avoid a loop', () => {
+  const base = fleet('CA CA CL DD DD AO');
+  base.ships[0].equipment = [{ id: 75 }, { id: 75 }, { id: 68 }];
+  base.ships[1].equipment = [{ id: 75 }, { id: 68 }];
+  const run = id => predictRoute(map(id), new RouteFleet(base.ships, base.scores));
+  assert.equal(run('5-4').nodes.find(n => n.id === 'B').probability, 0);
+  base.ships[2].equipment = [{ id: 75 }];
+  assert.equal(run('5-4').nodes.find(n => n.id === 'B').probability, 1);
+  base.ships[3].equipment = [{ id: 75 }];
+  base.ships[3].type = ShipType.CV;
+  assert.deepEqual(run('5-5').paths[0].nodes, ['1', 'A', 'C', 'E', 'G', 'I', 'M', 'L', 'N', 'O', 'S']);
+});
+
+test('5-6 uses the visible starts and does not expose future edges', () => {
+  const f = fleet('FBB CV CL DD DD DD');
+  const choices = new Map([['I', 'O'], ['O', 'Q']]);
+  const phase = n => predictRoute(map('5-6'), f, choices, n);
+  assert.ok(phase(1).nodes.every(n => n.id !== '2'));
+  assert.ok(phase(1).edges.every(e => e.id < 18));
+  assert.deepEqual(phase(3).paths[0].nodes, ['2', 'I', 'O', 'Q', 'Q2']);
+  assert.deepEqual(phase(4).paths[0].nodes, ['2', 'I', 'O', 'Q', 'W', 'X', 'Z']);
+});
+
+test('6-4 and 6-5 choose a single origin, including flagship and special ship exceptions', () => {
+  const f = fleet('CL BB BB AV DD DD', 5);
+  assert.equal(predictRoute(map('6-4'), f).paths[0].nodes[0], '2');
+  f.ships[1].name = '長門改二';
+  f.ships[2].name = '陸奥改二';
+  f.ships[3].name = '秋津洲改';
+  assert.deepEqual(predictRoute(map('6-4'), f).paths[0].nodes, ['1', 'A', 'D', 'C', 'F', 'N']);
+  const light = fleet('CL CA CA DD DD DD');
+  assert.equal(predictRoute(map('6-4'), light).paths[0].nodes[1], 'B');
+  const southern = predictRoute(map('6-5'), light);
+  assert.deepEqual(southern.paths[0].nodes, ['2', 'B', 'F', 'I', 'J', 'M']);
+  assert.equal(southern.nodes.find(n => n.id === '1').probability, 0);
+});
+
+test('7-1 light ASW fleet goes DEGHK, 7-3 unlocks Haguro and Kamikaze shortcut in phase two', () => {
+  assert.deepEqual(predictRoute(map('7-1'), fleet('CL DD DD DD DD')).paths[0].nodes, ['1', 'D', 'E', 'G', 'H', 'K']);
+  const f = fleet('CA CA DD DD DD');
+  f.ships[0].name = '羽黒改二';
+  f.ships[1].name = '足柄改二';
+  f.ships[2].name = '神風改';
+  const start = predictRoute(map('7-3'), f);
+  assert.equal(start.nodes.some(n => n.id === 'P'), false);
+  assert.deepEqual(predictRoute(map('7-3'), f, new Map(), 2).paths[0].nodes, ['1', 'A', 'C', 'I', 'M', 'P']);
+});
+
+test('deck 1 includes expansion radar, current speed and actual LoS, and skips incomplete snapshots', async () => {
+  const base = path.join(root, 'ets/features');
+  const ships = Array.from({ length: 6 }, (_, i) => ({
+    uid: i + 1, masterId: i ? 12 : 11, speed: i === 1 ? 10 : 15,
+    name: 'ship' + i, slotCount: 1, slots: [-1], exSlot: i === 5 ? 32 : -1, scoutCur: 36,
+  }));
+  const cache = {
+    shipMasterStype: new Map([[11, 3], [12, 2]]), shipMasterNames: new Map(),
+    slotItemIndex: new Map([[32, 42]]), slotItemEquipTypes: new Map([[42, 13]]),
+    slotItemLos: new Map([[42, 0]]), slotItemLevels: new Map(),
+  };
+  const state = {
+    getDeck: id => id === 1 ? { shipUids: [1, 2, 3, 4, 5, 6] } : null,
+    getDeckShips: id => id === 1 ? ships : [], getShip: id => ships.find(s => s.uid === id),
+    getAdmiral: () => ({ level: 80 }), getGameState: () => ({getState: () => cache}),
+    getEscapedShipUids: () => [2], getCombinedFleetType: () => 0,
+  };
+  modules.set(path.join(base, 'state'), state);
+  const los = path.join(base, 'calc/los');
+  const calc = { ...load(path.join(los, 'los_types')), ...load(path.join(los, 'los_calculator')) };
+  modules.set(path.join(base, 'calc'), calc);
+  Object.assign(calc, load(path.join(los, 'los_services')));
+  modules.set(los, calc);
+  const { firstFleet } = load(path.join(routes, 'firstFleet'));
+  const current = await firstFleet();
+  assert.equal(current.radar, 1);
+  assert.equal(current.speed, 10);
+  assert.equal(current.scores[0], 4); // Six sqrt(36) contributions, no retreats, HQ penalty 32.
+  assert.equal(predictRoute(map('3-2'), current).nodes.find(n => n.id === 'H').probability, 0.65);
+  cache.slotItemIndex.clear();
+  assert.equal(await firstFleet(), null);
+  ships.pop();
+  assert.equal(await firstFleet(), null);
+});
+
+test('all permanent maps validate topology and remove stray encounters reported at non-battle nodes', () => {
+  assert.equal(atlas.maps.length, 37);
+  let branches = 0, manual = 0, origins = 0;
+  for (const m of atlas.maps) {
+    const ids = new Set(m.nodes.map(n => n.id));
+    assert.equal(ids.size, m.nodes.length);
+    for (const e of m.edges) assert.ok((!e.from || ids.has(e.from)) && ids.has(e.to));
+    if (m.edges.filter(e => !e.from).length > 1) origins++;
+    const empty = predictRoute(m, null, new Map(), m.breakpoints.length + 1);
+    assert.equal(empty.paths.length, 0);
+    for (const n of empty.nodes) {
+      if (m.edges.filter(e => e.from === n.id).length > 1) {
+        if (n.type === 91) manual++; else branches++;
+      }
+      if ([0, 2, 3, 6, 8, 9, 90, 91].includes(n.type)) assert.deepEqual(n.enemies, [], m.id + n.id);
+      if (n.type === 5) assert.ok(n.enemies.length, m.id + n.id);
+      for (const encounter of n.enemies) {
+        assert.ok(encounter.count > 0 && encounter.main.length > 0);
+        for (const ship of encounter.main.concat(encounter.escort)) assert.ok(atlas.names[ship]);
+      }
+    }
+  }
+  assert.deepEqual([branches, manual, origins], [209, 12, 3]);
+});
+
+test('game atlas uses a versioned local image first, ignores partial downloads, then requests only the game image', async () => {
+  const cache = path.join(root, 'ets/features/resourceCache');
+  const files = path.join(root, 'ets/features/routePrediction');
+  const fsAdapter = {
+    listFileSync: () => ['05_image.png__q__version=1', '05_image.png__q__version=2',
+      '05_image.png__q__version=3.tmp', '05_image2.png', '04_image.png'],
+    statSync: name => ({mtime: name.endsWith('1') ? 1 : 2, size: 32}),
+    open: async name => ({fd: name}), closeSync: () => {},
+    OpenMode: { READ_ONLY: 0 },
+  };
+  const requests = [];
+  const http = {
+    createHttp: () => ({
+      request: async url => { requests.push(url); return {responseCode: 200, result: new ArrayBuffer(10)}; },
+      destroy() {},
+    }),
+    RequestMethod: { GET: 0 }, HttpDataType: { ARRAY_BUFFER: 0 },
+  };
+  const images = {
+    createImageSource: source => ({
+      createPixelMap: async options => ({ source, ...options }), release: async () => {},
+    }),
+  };
+  for (const base of [cache, files]) {
+    modules.set(path.join(base, '@ohos.file.fs'), { default: fsAdapter });
+    modules.set(path.join(base, '@ohos.net.http'), { default: http });
+    modules.set(path.join(base, '@ohos.multimedia.image'), { default: images });
+  }
+  load(path.join(cache, 'assetCache')).initResourceCache('/data/files');
+  const { mapBackground } = load(path.join(files, 'background'));
+  const stored = await mapBackground(map('2-5'), 'https://game.invalid');
+  assert.ok(stored.source.endsWith('/kcs2/resources/map/002/05_image.png__q__version=2'));
+  assert.deepEqual(stored.desiredRegion, {x:1205, y:0, size:{width:1200, height:720}});
+  assert.equal(requests.length, 0);
+  fsAdapter.listFileSync = () => [];
+  await mapBackground(map('3-2'), 'https://game.invalid');
+  assert.deepEqual(requests, ['https://game.invalid/kcs2/resources/map/003/02_image.png']);
+  assert.equal(await mapBackground(map('3-2'), null), undefined);
+});
+
+test('node details keep enemy formations separate from route probabilities and label rare samples', () => {
+  const { nodeType, fleetNames, probabilityText, stageFor } = load(path.join(routes, 'display'));
+  const e = map('1-1').nodes.find(n => n.id === 'C').enemies.find(e => e.main.length === 4);
+  assert.equal(fleetNames(e.main, atlas.names), '軽巡ホ級、駆逐ハ級、駆逐ロ級 ×2');
+  assert.equal(nodeType(91), '能动分歧');
+  assert.equal(probabilityText(0.9375), '93.75%');
+  assert.equal(probabilityText(null), '未知');
+  assert.equal(probabilityText(0.000001), '<0.01%');
+  assert.equal(stageFor(map('7-3'), { gaugeNum: 1, cleared: true }), 2);
+  assert.equal(stageFor(map('5-6'), { gaugeNum: 2, cleared: false }), 3);
+  assert.ok(map('5-6').nodes.find(n => n.id === 'Q1').range);
+});
+
+test('every visible node is selectable and fork labels fit narrow and wide charts', () => {
+  const { chartLayout, nearestNode } = load(path.join(routes, 'chart'));
+  for (const m of atlas.maps) {
+    const preview = predictRoute(m, fleet('CV CVL CL DD DD DD'), new Map(), m.breakpoints.length + 1);
+    for (const width of [300, 720]) {
+      const view = chartLayout(preview, width);
+      for (const n of view.nodes) {
+        assert.equal(nearestNode(view.nodes, n.x, n.y), n.id);
+        assert.equal(n.x, n.model.x * width / 1200);
+      }
+      assert.equal(nearestNode(view.nodes, 0, 0), '');
+      for (const label of view.labels) {
+        assert.ok(label.x >= label.width / 2 && label.x + label.width / 2 <= width);
+        for (const n of view.nodes) {
+          assert.ok(Math.abs(n.x - label.x) > n.radius + label.width / 2 ||
+            Math.abs(n.y - label.y) > n.radius + 8, [m.id, n.id, label.text].join(' '));
+        }
+      }
+      if (m.id === '1-1') assert.deepEqual(view.labels.map(l => l.text).sort(), ['45%', '55%']);
+    }
+  }
+});
