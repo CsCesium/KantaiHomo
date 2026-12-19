@@ -118,6 +118,26 @@ test('AB uses the dual-face game size and keeps a bottom dashboard beside C', ()
   assert.equal(h.gameHeightVp, 384);
 });
 
+test('the toolbar stays to the left of the bottom panel even for square and narrow three-pane game areas', () => {
+  const h = harness();
+  for (const width of [1200, 1080]) {
+    h.resize(width, 800, 11);
+    assert.equal(h.panelConfig.mode, PanelMode.BottomPanel);
+    assert.ok(h.mainViewportWidthVp <= h.viewportHeightVp);
+    assert.equal(h.useBottomButtonColumn(), true);
+    assert.equal(h.shouldShowFloatingButtons(), false);
+    h.swapTriFoldPanes();
+    assert.equal(h.useBottomButtonColumn(), true);
+  }
+  h.resize(800, 1200, 11);
+  assert.equal(h.useBottomButtonColumn(), false);
+  h.resize(900, 800, 1);
+  assert.equal(h.useBottomButtonColumn(), true);
+  h.deviceType = 'tablet';
+  h.resize(1200, 800, 0);
+  assert.equal(h.useBottomButtonColumn(), true);
+});
+
 test('swapping changes only pane positions and works even without battle data', () => {
   const h = harness();
   h.resize(1201, 800);

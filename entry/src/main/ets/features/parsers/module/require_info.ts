@@ -40,7 +40,7 @@ export function parseRequireInfo(dump: ApiDump): RequireInfoEvt[] | null {
   const snapshot = normalizeRequireInfo(data, ctx.ts);
   const out: RequireInfoEvt[] = [];
 
-  if (snapshot.slotItems.length > 0) {
+  if (Array.isArray(data.api_slot_item)) {
     out.push(mkEvt(
       ctx,
       'SLOTITEMS_UPDATE',

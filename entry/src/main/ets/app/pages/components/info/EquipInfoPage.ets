@@ -18,36 +18,32 @@ import {
   getSlotItemMasterRare,
   getSlotItemMasterCost,
   getSlotItemMasterDistance,
-  getSlotItemLevel,
-  getSlotItemAlv,
 } from '../../../../features/state';
+import {
+  buildEquipInventory, equipLevelRows, EquipHolder, EquipLevelRow, EquipStatusFilter, EquipStock,
+} from '../../../../features/panel/equipInventory';
 import { equipLabel } from '../../../../features/panel/panelConfig';
 
 // ==================== Types ====================
 
 type EquipTypeGroup = string;
 
-type EquipStatusFilter = 'all' | 'kaisyuu' | 'mastered' | 'equipped' | 'spare';
-
 type EquipSortKey =
   | 'master_asc'
   | 'level_desc'
   | 'alv_desc'
-  | 'uid_asc'
+  | 'count_desc'
   | 'los_desc'
   | 'aa_desc'
   | 'asw_desc';
 
 interface EquipInfoItem {
-  uid: number;
-  masterId: number;
+  stock: EquipStock;
   name: string;
   equipType: number;
   iconType: number;
   group: EquipTypeGroup;
   groupLabel: string;
-  level: number;
-  alv: number;
   armor: number;
   fire: number;
   torp: number;
@@ -64,9 +60,6 @@ interface EquipInfoItem {
   distance: number;
   statLine: string;
   detailLine: string;
-  /** UID of the ship holding this slot, 0 if not equipped (spare). */
-  equipperUid: number;
-  equipperName: string;
 }
 
 // ==================== Constants ====================
@@ -176,10 +169,10 @@ const STATUS_CHIPS: EquipStatusChipDef[] = [
 ];
 
 const SORT_CHIPS: EquipSortChipDef[] = [
-  { key: 'master_asc', label: 'MID' },
-  { key: 'level_desc', label: '★↓' },
+  { key: 'master_asc', label: '默认' },
+  { key: 'count_desc', label: '数量↓' },
+  { key: 'level_desc', label: '改修↓' },
   { key: 'alv_desc',   label: '熟练↓' },
-  { key: 'uid_asc',    label: 'UID' },
   { key: 'los_desc',   label: '索敌↓' },
   { key: 'aa_desc',    label: '对空↓' },
   { key: 'asw_desc',   label: '对潜↓' },
@@ -195,37 +188,27 @@ const COLOR_FG_CHIP = '#aab1bd';
 const COLOR_BORDER = '#272a36';
 const COLOR_LEVEL = '#FFD54F';
 const COLOR_ALV = '#A5D6A7';
-const COLOR_SPARE = '#6A7280';
-const COLOR_EQUIPPED = '#90A0B0';
+const COLOR_SPARE = '#9CA9BA';
+const COLOR_EQUIPPED = '#B2D8E8';
 const EQUIP_RENDER_BATCH_SIZE = 60;
 
 // ==================== Helpers ====================
 
 function groupForIcon(iconType: number): EquipTypeGroup {
-  return iconType > 0 ? `i-${iconType}` : 'other';
-}
-
-function iconIdFromGroup(group: string): number {
-  if (group.indexOf('i-') !== 0) return 0;
-  const id = Number(group.substring(2));
-  return id > 0 ? Math.floor(id) : 0;
+  const group = `i-${iconType}`;
+  return EQUIP_GROUP_LABEL.has(group) ? group : 'other';
 }
 
 function groupLabel(group: EquipTypeGroup): string {
-  const label = EQUIP_GROUP_LABEL.get(group);
-  if (label !== undefined) return label;
-  const icon = iconIdFromGroup(group);
-  return icon > 0 ? `图标${icon}` : '其他';
+  return EQUIP_GROUP_LABEL.get(group) ?? '其他';
 }
 
 function groupIcon(group: EquipTypeGroup): number {
-  const icon = EQUIP_GROUP_ICON.get(group);
-  if (icon !== undefined) return icon;
-  return iconIdFromGroup(group);
+  return EQUIP_GROUP_ICON.get(group) ?? 0;
 }
 
 function levelStars(level: number): string {
-  if (level <= 0) return '';
+  if (level <= 0) return '★0';
   if (level >= 10) return '★MAX';
   return `★${level}`;
 }
@@ -273,52 +256,26 @@ function buildDetailLine(item: EquipInfoItem): string {
   if (item.distance > 0) parts.push(`航程 ${item.distance}`);
   if (item.cost > 0) parts.push(`铝耗 ${item.cost}`);
   if (item.rare > 0) parts.push(`稀有 ${item.rare}`);
-  parts.push(`类型 ${item.equipType}`);
-  parts.push(`图标 ${item.iconType}`);
   return parts.join('  ');
 }
 
-function matchEquipStatus(item: EquipInfoItem, status: EquipStatusFilter): boolean {
-  switch (status) {
-    case 'all':      return true;
-    case 'kaisyuu':  return item.level > 0;
-    case 'mastered': return item.alv > 0;
-    case 'equipped': return item.equipperUid > 0;
-    case 'spare':    return item.equipperUid === 0;
-    default:         return true;
-  }
-}
-
 function compareEquips(a: EquipInfoItem, b: EquipInfoItem, key: EquipSortKey): number {
+  const byMaster = a.stock.masterId - b.stock.masterId;
   switch (key) {
-    case 'master_asc': return a.masterId - b.masterId || a.uid - b.uid;
-    case 'level_desc': return b.level - a.level || a.masterId - b.masterId || a.uid - b.uid;
-    case 'alv_desc':   return b.alv - a.alv || a.masterId - b.masterId || a.uid - b.uid;
-    case 'uid_asc':    return a.uid - b.uid;
-    case 'los_desc':   return b.los - a.los || a.masterId - b.masterId || a.uid - b.uid;
-    case 'aa_desc':    return b.aa - a.aa || a.masterId - b.masterId || a.uid - b.uid;
-    case 'asw_desc':   return b.asw - a.asw || a.masterId - b.masterId || a.uid - b.uid;
-    default:           return a.uid - b.uid;
+    case 'count_desc': return b.stock.total - a.stock.total || byMaster;
+    case 'level_desc': return b.stock.maxLevel - a.stock.maxLevel || byMaster;
+    case 'alv_desc':   return b.stock.maxAlv - a.stock.maxAlv || byMaster;
+    case 'los_desc':   return b.los - a.los || byMaster;
+    case 'aa_desc':    return b.aa - a.aa || byMaster;
+    case 'asw_desc':   return b.asw - a.asw || byMaster;
+    default:           return byMaster;
   }
 }
 
-interface TmpEntry {
-  uid: number;
-  name: string;
-}
-
-/** Build slot uid → ship-name map by scanning every ship's slots + exSlot. */
-function buildEquipperIndex(): Map<number, TmpEntry> {
-  const out = new Map<number, TmpEntry>();
-  const state = getGameState().getState();
-  state.ships.forEach((ship) => {
-    const entry: TmpEntry = { uid: ship.uid, name: ship.name };
-    for (const slotUid of ship.slots) {
-      if (slotUid > 0) out.set(slotUid, entry);
-    }
-    if (ship.exSlot > 0) out.set(ship.exSlot, entry);
-  });
-  return out;
+function holderLabel(holder: EquipHolder): string {
+  const proficiency = holder.alv > 0 ? `  ${alvLabel(holder.alv)}` : '';
+  const count = holder.count > 1 ? `  ×${holder.count}` : '';
+  return holder.label + proficiency + count;
 }
 
 // ==================== Page Component ====================
@@ -330,7 +287,9 @@ export default struct EquipInfoPage {
   @Local private allEquips: EquipInfoItem[] = [];
   @Local private visibleEquips: EquipInfoItem[] = [];
   @Local private renderedEquips: EquipInfoItem[] = [];
-  @Local private renderedEquipCount: number = 0;
+  @Local private matchingCount: number = 0;
+  @Local private expandedMasterId: number = -1;
+  private dataRevision: number = 0;
   @Local private presentTypes: string[] = [];
 
   @Local private searchText: string = '';
@@ -342,12 +301,9 @@ export default struct EquipInfoPage {
 
   aboutToAppear(): void {
     this.reloadAll();
-    // Slot item index is refreshed alongside ship-bearing API responses; subscribe
-    // to 'ships' / 'all' to pick up changes (updateSlotItemIndex itself doesn't
-    // emit a notification).
     this.unsubscribe = subscribeGameState((changeType, _state) => {
-      if (changeType === 'all' || changeType === 'ships') {
-        this.reloadAll();
+      if (changeType === 'all' || changeType === 'ships' || changeType === 'lbas') {
+        this.reloadAll(true);
       }
     });
   }
@@ -359,25 +315,21 @@ export default struct EquipInfoPage {
     }
   }
 
-  private reloadAll(): void {
-    const state = getGameState().getState();
-    const equipperIndex = buildEquipperIndex();
+  private reloadAll(keepBatch: boolean = false): void {
+    const inventory = buildEquipInventory(getGameState().getState(), this.statusFilter);
     const rows: EquipInfoItem[] = [];
-    state.slotItemIndex.forEach((masterId: number, uid: number) => {
+    for (const stock of inventory) {
+      const masterId = stock.masterId;
       const equipType = getSlotItemMasterEquipType(masterId);
       const iconType = getSlotItemMasterIconType(masterId);
       const group = groupForIcon(iconType);
-      const equipper = equipperIndex.get(uid);
       const item: EquipInfoItem = {
-        uid,
-        masterId,
-        name: getSlotItemMasterName(masterId),
+        stock,
+        name: getSlotItemMasterName(masterId) || '未知装备',
         equipType,
         iconType,
         group,
         groupLabel: groupLabel(group),
-        level: getSlotItemLevel(uid),
-        alv: getSlotItemAlv(uid),
         armor: getSlotItemMasterArmor(masterId),
         fire: getSlotItemMasterFire(masterId),
         torp: getSlotItemMasterTorp(masterId),
@@ -394,64 +346,49 @@ export default struct EquipInfoPage {
         distance: getSlotItemMasterDistance(masterId),
         statLine: '',
         detailLine: '',
-        equipperUid: equipper !== undefined ? equipper.uid : 0,
-        equipperName: equipper !== undefined ? equipper.name : '',
       };
       item.statLine = buildStatLine(item);
       item.detailLine = buildDetailLine(item);
       rows.push(item);
-    });
+    }
+    // ForEach 需在同型号换装或星级变化后重新绑定行数据。
+    this.dataRevision++;
     this.allEquips = rows;
-    this.recompute();
+    this.recompute(keepBatch);
   }
 
-  private rebuildPresentTypes(): void {
+  private recompute(keepBatch: boolean = false): void {
     const q = this.searchText.trim().toLowerCase();
     const groups = new Set<string>();
-    for (const it of this.allEquips) {
-      if (q.length > 0 && it.name.toLowerCase().indexOf(q) < 0) continue;
-      if (!matchEquipStatus(it, this.statusFilter)) continue;
-      groups.add(it.group);
+    const matches: EquipInfoItem[] = [];
+    for (const item of this.allEquips) {
+      if (!item.stock.matches.length || !item.name.toLowerCase().includes(q)) continue;
+      groups.add(item.group);
+      matches.push(item);
     }
-    const ordered = TYPE_ORDER.filter((c) => groups.has(c));
-    const extra: string[] = [];
-    groups.forEach((c: string) => {
-      if (TYPE_ORDER.indexOf(c) < 0) extra.push(c);
-    });
-    extra.sort((a: string, b: string) => groupIcon(a) - groupIcon(b));
-    this.presentTypes = ordered.concat(extra);
+    this.presentTypes = TYPE_ORDER.filter(c => groups.has(c));
     if (this.typeFilter !== 'all' && this.presentTypes.indexOf(this.typeFilter) < 0) {
       this.typeFilter = 'all';
     }
-  }
 
-  /** 重算可见列表：依次应用 搜索 / 大类 / 状态 过滤，再按 sortKey 排序。 */
-  private recompute(): void {
-    this.rebuildPresentTypes();
-    const q = this.searchText.trim().toLowerCase();
-    const out: EquipInfoItem[] = [];
-    for (const it of this.allEquips) {
-      if (q.length > 0 && it.name.toLowerCase().indexOf(q) < 0) continue;
-      if (this.typeFilter !== 'all' && it.group !== this.typeFilter) continue;
-      if (!matchEquipStatus(it, this.statusFilter)) continue;
-      out.push(it);
-    }
+    const out = this.typeFilter === 'all' ? matches : matches.filter(item => item.group === this.typeFilter);
     out.sort((a, b) => compareEquips(a, b, this.sortKey));
+    this.matchingCount = out.reduce((total, item) => total + item.stock.matches.length, 0);
     this.visibleEquips = out;
-    this.resetRenderedEquips();
-  }
-
-  private resetRenderedEquips(): void {
-    this.renderedEquipCount = Math.min(EQUIP_RENDER_BATCH_SIZE, this.visibleEquips.length);
-    this.renderedEquips = this.visibleEquips.slice(0, this.renderedEquipCount);
+    const limit = keepBatch ? Math.max(this.renderedEquips.length, EQUIP_RENDER_BATCH_SIZE) : EQUIP_RENDER_BATCH_SIZE;
+    this.renderedEquips = out.slice(0, limit);
+    if (!this.renderedEquips.some(item => item.stock.masterId === this.expandedMasterId)) {
+      this.expandedMasterId = -1;
+    }
   }
 
   private loadMoreEquips(): void {
-    if (this.renderedEquipCount >= this.visibleEquips.length) {
-      return;
-    }
-    this.renderedEquipCount = Math.min(this.renderedEquipCount + EQUIP_RENDER_BATCH_SIZE, this.visibleEquips.length);
-    this.renderedEquips = this.visibleEquips.slice(0, this.renderedEquipCount);
+    if (this.renderedEquips.length >= this.visibleEquips.length) return;
+    this.renderedEquips = this.visibleEquips.slice(0, this.renderedEquips.length + EQUIP_RENDER_BATCH_SIZE);
+  }
+
+  private toggleExpand(masterId: number): void {
+    this.expandedMasterId = this.expandedMasterId === masterId ? -1 : masterId;
   }
 
   private setSearch(v: string): void {
@@ -469,7 +406,7 @@ export default struct EquipInfoPage {
   private setStatusFilter(k: EquipStatusFilter): void {
     if (k === this.statusFilter) return;
     this.statusFilter = k;
-    this.recompute();
+    this.reloadAll();
   }
 
   private setSortKey(k: EquipSortKey): void {
@@ -571,15 +508,19 @@ export default struct EquipInfoPage {
       .width('100%')
 
       // Status chips
-      Row({ space: 6 }) {
-        Text('状')
-          .fontSize(11)
-          .fontColor('#666')
-          .width(20)
-        ForEach(STATUS_CHIPS, (c: EquipStatusChipDef) => {
-          this.StatusChip(c)
-        }, (c: EquipStatusChipDef) => `s-${c.key}`)
+      Scroll() {
+        Row({ space: 6 }) {
+          Text('状')
+            .fontSize(11)
+            .fontColor('#666')
+            .width(20)
+          ForEach(STATUS_CHIPS, (c: EquipStatusChipDef) => {
+            this.StatusChip(c)
+          }, (c: EquipStatusChipDef) => `s-${c.key}`)
+        }
       }
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
       .width('100%')
 
       // Sort chips
@@ -604,95 +545,108 @@ export default struct EquipInfoPage {
     .border({ width: { bottom: 0.5 }, color: COLOR_BORDER })
   }
 
-  /** 单条装备记录行：UID + 装备图标 + 分类徽章 + 名称 + ★/熟练 + 装备者 + 属性。 */
   @Builder
-  private EquipInfoRow(item: EquipInfoItem) {
-    Column({ space: 4 }) {
-      Row({ space: 6 }) {
-        Text(`#${item.uid}`)
-          .fontSize(11)
-          .fontColor('#6A7280')
-          .fontWeight(FontWeight.Medium)
-          .width(54)
-        if (item.iconType > 0) {
-          Image(equipLabel(item.iconType, item.equipType, item.masterId))
-            .width(24)
-            .height(24)
-        }
-        Row({ space: 3 }) {
-          if (groupIcon(item.group) > 0) {
-            Image(equipLabel(groupIcon(item.group)))
-              .width(13)
-              .height(13)
-          }
-          Text(item.groupLabel)
-            .fontSize(11)
-            .fontColor('#C8B99A')
-        }
-        .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-        .backgroundColor('#2a2a20')
-        .borderRadius(3)
-        Text(item.name.length > 0 ? item.name : `#${item.masterId}`)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#FFF')
-          .layoutWeight(1)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (item.level > 0) {
-          Text(levelStars(item.level))
-            .fontSize(11)
-            .fontColor(COLOR_LEVEL)
-            .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-            .backgroundColor('#2a2418')
-            .borderRadius(3)
-        }
-        if (item.alv > 0) {
-          Text(alvLabel(item.alv))
-            .fontSize(11)
-            .fontColor(COLOR_ALV)
-            .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-            .backgroundColor('#1a2818')
-            .borderRadius(3)
-        }
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-
-      Row({ space: 12 }) {
-        // Equipper or spare label
-        if (item.equipperUid > 0) {
-          Text(`装备中:${item.equipperName}`)
+  private LevelRow(row: EquipLevelRow) {
+    Row({ space: 6 }) {
+      Text(levelStars(row.level))
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(row.level > 0 ? COLOR_LEVEL : COLOR_SPARE)
+        .width(48)
+      Text(`×${row.count}`)
+        .fontSize(12)
+        .fontColor('#D6E0EA')
+        .width(40)
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+        ForEach(row.holders, (holder: EquipHolder) => {
+          Text(holderLabel(holder))
             .fontSize(12)
-            .fontColor(COLOR_EQUIPPED)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-        } else {
-          Text('未装备')
-            .fontSize(12)
-            .fontColor(COLOR_SPARE)
-            .layoutWeight(1)
-        }
-        Text(`MID:${item.masterId}`)
-          .fontSize(10)
-          .fontColor('#4a5260')
+            .fontColor(holder.equipped ? COLOR_EQUIPPED : COLOR_SPARE)
+            .backgroundColor(holder.equipped ? '#203341' : '#252A35')
+            .padding({ left: 7, right: 7, top: 4, bottom: 4 })
+            .borderRadius(4)
+            .margin({ right: 6, top: 2, bottom: 2 })
+        })
       }
-      .width('100%')
-
-      Text(item.statLine)
-        .fontSize(11)
-        .fontColor('#90A0B0')
-        .width('100%')
-
-      Text(item.detailLine)
-        .fontSize(10)
-        .fontColor('#4a5260')
-        .width('100%')
+      .layoutWeight(1)
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-    .backgroundColor(COLOR_BG_PAGE)
+    .alignItems(VerticalAlign.Center)
+    .padding({ top: 4, bottom: 4 })
+    .border({ width: { top: 0.5 }, color: COLOR_BORDER })
+  }
+
+  @Builder
+  private EquipInfoRow(item: EquipInfoItem) {
+    Column() {
+      Row({ space: 10 }) {
+        if (item.iconType > 0) {
+          Image(equipLabel(item.iconType, item.equipType, item.stock.masterId))
+            .width(28)
+            .height(28)
+        }
+        Column({ space: 4 }) {
+          Text(item.name)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#FFF')
+            .width('100%')
+            .maxLines(this.expandedMasterId === item.stock.masterId ? 3 : 1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Row({ space: 8 }) {
+            Text(item.groupLabel)
+              .fontSize(11)
+              .fontColor('#C8B99A')
+            Text(this.statusFilter === 'all'
+              ? `装备中 ${item.stock.equipped}  ·  未装备 ${item.stock.total - item.stock.equipped}`
+              : `符合筛选 ${item.stock.matches.length} 件`)
+              .fontSize(11)
+              .fontColor(this.statusFilter === 'all' ? COLOR_SPARE : COLOR_ALV)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          Text(item.statLine)
+            .fontSize(11)
+            .fontColor(COLOR_EQUIPPED)
+            .width('100%')
+            .maxLines(this.expandedMasterId === item.stock.masterId ? 4 : 1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        Text(`×${item.stock.total}`)
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(COLOR_FG_CHIP_ACTIVE)
+        SymbolGlyph(this.expandedMasterId === item.stock.masterId
+          ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
+          .fontSize(14)
+          .fontColor([COLOR_SPARE])
+      }
+      .width('100%')
+      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => this.toggleExpand(item.stock.masterId))
+
+      if (this.expandedMasterId === item.stock.masterId) {
+        Column() {
+          if (item.detailLine.length > 0) {
+            Text(item.detailLine)
+              .fontSize(11)
+              .fontColor(COLOR_SPARE)
+              .width('100%')
+              .margin({ bottom: 8 })
+          }
+          ForEach(equipLevelRows(item.stock), (row: EquipLevelRow) => {
+            this.LevelRow(row)
+          }, (row: EquipLevelRow) => `${row.level}`)
+        }
+        .width('100%')
+        .padding({ left: 14, right: 10, bottom: 8 })
+      }
+    }
+    .width('100%')
+    .backgroundColor(this.expandedMasterId === item.stock.masterId ? '#131922' : COLOR_BG_PAGE)
     .border({ width: { bottom: 0.5 }, color: COLOR_BORDER })
   }
 
@@ -705,9 +659,9 @@ export default struct EquipInfoPage {
           .fontWeight(FontWeight.Medium)
           .fontColor('#FFF')
           .layoutWeight(1)
-        Text(`${this.visibleEquips.length}/${this.allEquips.length}`)
+        Text(`${this.statusFilter === 'all' ? '' : '匹配 '}${this.visibleEquips.length} 种 · ${this.matchingCount} 件`)
           .fontSize(13)
-          .fontColor('#888')
+          .fontColor(COLOR_SPARE)
           .margin({ right: 12 })
         Button({ type: ButtonType.Normal, stateEffect: true }) {
           Text('×').fontSize(22).fontColor('#999')
@@ -742,7 +696,7 @@ export default struct EquipInfoPage {
             ListItem() {
               this.EquipInfoRow(item)
             }
-          }, (item: EquipInfoItem) => `${item.uid}`)
+          }, (item: EquipInfoItem) => `${this.dataRevision}-${item.stock.masterId}-${this.expandedMasterId === item.stock.masterId}`)
         }
         .width('100%')
         .layoutWeight(1)
@@ -752,9 +706,9 @@ export default struct EquipInfoPage {
         })
       }
 
-      Text('右滑返回游戏')
+      Text('点击装备查看星级与装备者  ·  右滑返回游戏')
         .fontSize(11)
-        .fontColor('#555')
+        .fontColor(COLOR_SPARE)
         .width('100%')
         .height(24)
         .textAlign(TextAlign.Center)

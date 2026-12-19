@@ -27,7 +27,7 @@ class SlotItemPersistHandler implements Handler {
       masterId: item.masterId,
       level: item.level ?? 0,
       alv: item.alv ?? 0,
-    })));
+    })), 'replace');
   }
 }
 

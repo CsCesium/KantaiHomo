@@ -222,6 +222,11 @@ export default struct WebHost {
     return !this.triFoldActive && this.battlePreviewVisible;
   }
 
+  private useBottomButtonColumn(): boolean {
+    // 三栏模式下游戏区可能比屏幕高度窄，仍按整屏横放布局。
+    return this.triFoldActive || this.mainViewportWidthVp > this.viewportHeightVp;
+  }
+
   private refreshFoldStatus(): void {
     try {
       this.foldStatus = display.isFoldable() ? display.getFoldStatus() : display.FoldStatus.FOLD_STATUS_UNKNOWN;
@@ -1060,7 +1065,7 @@ export default struct WebHost {
     if (!this.showSideButtons) {
       return false;
     }
-    // 底部面板模式下，按钮改为面板上方的横向按钮栏，避免与浮动按钮列重复。
+    // 底部面板自带工具栏，避免与浮动按钮列重复。
     if (this.panelConfig.mode === PanelMode.BottomPanel) {
       return false;
     }
@@ -1218,11 +1223,11 @@ export default struct WebHost {
       // Bottom panel — rendered in EXPANDED mode beneath the game.
       // Layout splits by viewport orientation:
       //   portrait  → 横向按钮栏在游戏与 panel 之间，panel 占满下方
-      //   landscape → 纵向按钮栏贴左侧，与 panel 并排位于游戏画面下方
+      //   landscape / 三栏 → 纵向按钮栏贴左侧，与 panel 并排位于游戏画面下方
       // Each branch wraps its children in a single Container so the parent
       // Column flex always sees one weighted slot here.
       if (this.panelConfig.mode === PanelMode.BottomPanel) {
-        if (this.mainViewportWidthVp > this.viewportHeightVp) {
+        if (this.useBottomButtonColumn()) {
           Row() {
             Column() {
               ButtonColumn({

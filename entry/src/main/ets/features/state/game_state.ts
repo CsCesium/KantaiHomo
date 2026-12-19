@@ -1643,11 +1643,22 @@ class GameStateManager {
     return this.state.useItemMasterNames.get(id) ?? '';
   }
 
-  /**
-   * 更新装备实例索引（来自 api_get_member/slot_item，uid → masterId/level/alv）
-   */
-  updateSlotItemIndex(items: ReadonlyArray<{ uid: number; masterId: number; level?: number; alv?: number }>): void {
+  /** 只有完整库存才移除已消失的装备，其他响应中的局部装备列表仅合并。 */
+  updateSlotItemIndex(
+    items: ReadonlyArray<{ uid: number; masterId: number; level?: number; alv?: number }>,
+    mode: 'merge' | 'replace' = 'merge'
+  ): void {
     let changed = false;
+    if (mode === 'replace') {
+      const owned = new Set(items.map(item => item.uid));
+      this.state.slotItemIndex.forEach((_masterId, uid) => {
+        if (owned.has(uid)) return;
+        this.state.slotItemIndex.delete(uid);
+        this.state.slotItemLevels.delete(uid);
+        this.state.slotItemAlvs.delete(uid);
+        changed = true;
+      });
+    }
     for (const item of items) {
       if (this.state.slotItemIndex.get(item.uid) !== item.masterId) {
         this.state.slotItemIndex.set(item.uid, item.masterId);
@@ -2044,8 +2055,10 @@ export const getSlotItemMasterDistance = (masterId: number): number => gameState
 export const getSlotItemMasterEquipType = (masterId: number): number => gameStateManager.getSlotItemMasterEquipType(masterId);
 export const getSlotItemMasterIconType = (masterId: number): number => gameStateManager.getSlotItemMasterIconType(masterId);
 export const getSlotItemMasterName = (masterId: number): string => gameStateManager.getSlotItemMasterName(masterId);
-export const updateSlotItemIndex = (items: ReadonlyArray<{ uid: number; masterId: number; level?: number; alv?: number }>) =>
-  gameStateManager.updateSlotItemIndex(items);
+export const updateSlotItemIndex = (
+  items: ReadonlyArray<{ uid: number; masterId: number; level?: number; alv?: number }>,
+  mode: 'merge' | 'replace' = 'merge'
+) => gameStateManager.updateSlotItemIndex(items, mode);
 export const getSlotItemLevel = (uid: number): number => gameStateManager.getSlotItemLevel(uid);
 export const getSlotItemAlv = (uid: number): number => gameStateManager.getSlotItemAlv(uid);
 export const getSlotItemMasterLos = (masterId: number): number => gameStateManager.getSlotItemMasterLos(masterId);
