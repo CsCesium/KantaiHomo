@@ -1,7 +1,8 @@
 import { QuestSnapshot, subscribeGameState } from '../../../../../features/state';
 import { normalizeQuestText } from '../../../../../domain/models/normalizer/quest';
-import { firstFleetSatisfiesQuest, initializeQuestTracking, questProgress, subscribeQuestTracking } from '../../../../../features/quests/service';
-import { QuestGoalProgress } from '../../../../../features/quests/types';
+import { firstFleetSatisfiesQuest, initializeQuestTracking, questProgress, setQuestGoalCount,
+  subscribeQuestTracking } from '../../../../../features/quests/service';
+import { QuestGoalProgress, QuestProgressView } from '../../../../../features/quests/types';
 import {
   PanelColors,
   PanelDimens,
@@ -25,6 +26,11 @@ export default struct QuestPanel {
   @Local revision: number = 0;
   @Local detailVisible: boolean = false;
   @Local detailQuest: QuestSnapshot | null = null;
+  @Local detailProgress: QuestProgressView | null = null;
+  @Local editing: QuestGoalProgress | null = null;
+  @Local draft: string = '';
+  @Local saveMessage: string = '';
+  @Local saving: boolean = false;
   private unsubscribeState: (() => void) | null = null;
   private unsubscribeTracking: (() => void) | null = null;
   private resetTimer: number = -1;
@@ -33,7 +39,10 @@ export default struct QuestPanel {
     this.unsubscribeState = subscribeGameState((changeType) => {
       if (changeType === 'ships' || changeType === 'decks' || changeType === 'all') this.revision++;
     });
-    this.unsubscribeTracking = subscribeQuestTracking(() => { this.revision++; });
+    this.unsubscribeTracking = subscribeQuestTracking(() => {
+      this.revision++;
+      if (this.detailVisible && this.detailQuest) this.detailProgress = questProgress(this.detailQuest.questId);
+    });
     void initializeQuestTracking().catch((error: Error) => { console.warn('[QuestPanel]', String(error)); });
     this.resetTimer = setInterval(() => {
       void initializeQuestTracking().catch((error: Error) => { console.warn('[QuestPanel]', String(error)); });
@@ -98,8 +107,56 @@ export default struct QuestPanel {
   }
 
   private showQuestDetail(quest: QuestSnapshot): void {
+    this.editing = null;
+    this.saveMessage = '';
+    this.detailProgress = questProgress(quest.questId);
     this.detailQuest = quest;
     this.detailVisible = true;
+  }
+
+  private validDraft(): boolean {
+    return this.editing !== null && /^\d+$/.test(this.draft) && Number(this.draft) <= this.editing.required;
+  }
+
+  private async saveGoal(): Promise<void> {
+    if (!this.detailQuest || !this.editing || this.saving || !this.validDraft()) return;
+    const goal = this.editing;
+    this.saving = true;
+    try {
+      const ok = await setQuestGoalCount(this.detailQuest.questId, goal, Number(this.draft));
+      if (this.editing === goal) {
+        this.editing = null;
+        this.saveMessage = ok ? '' : '任务进度已变化，请重新选择要修改的计数。';
+      }
+    } catch (error) {
+      this.saveMessage = '保存失败，请重新打开任务核对计数。';
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  @Builder private CountEditor(goal: QuestGoalProgress): void {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Button('−').width(36).height(36).fontSize(20).backgroundColor(PanelColors.bgInfoOn)
+          .onClick(() => { this.draft = String(Math.max(0, Number(this.draft) - 1)); })
+        TextInput({ text: this.draft, placeholder: '0' })
+          .type(InputType.Number).textAlign(TextAlign.Center).fontColor(PanelColors.txtPrimary)
+          .backgroundColor(PanelColors.bgInfoOn).height(36).layoutWeight(1)
+          .onChange((value: string) => { this.draft = value; })
+          .onSubmit(() => { void this.saveGoal(); })
+        Button('+').width(36).height(36).fontSize(20).backgroundColor(PanelColors.bgInfoOn)
+          .onClick(() => { this.draft = String(Math.min(goal.required, Number(this.draft) + 1)); })
+      }
+      Row({ space: 6 }) {
+        Text(`本地计数 0–${goal.required}`).fontSize(12).layoutWeight(1)
+          .fontColor(this.validDraft() ? PanelColors.txtSub : '#FFAA80')
+        Button('取消').height(32).fontSize(13).backgroundColor(PanelColors.bgInfoOn)
+          .onClick(() => { this.editing = null; })
+        Button('保存').height(32).fontSize(13).backgroundColor('#007E95')
+          .enabled(this.validDraft()).onClick(() => { void this.saveGoal(); })
+      }
+    }.width('100%').enabled(!this.saving)
   }
 
   @Builder private QuestDetailSheet(revision: number): void {
@@ -134,43 +191,60 @@ export default struct QuestPanel {
 
       Scroll() {
         Column({ space: 18 }) {
-          if (questProgress(quest.questId)) {
+          if (this.detailProgress) {
             Column({ space: 12 }) {
               Row() {
                 Text('任务计数').fontSize(16).fontWeight(FontWeight.Bold).fontColor(PanelColors.txtPrimary)
                 Blank()
-                Text(questProgress(quest.questId)?.label ?? '')
+                Text(this.detailProgress?.label ?? '')
                   .fontSize(28)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor(this.progressColor(quest))
+                  .fontColor(this.detailProgress?.anySatisfied ? PanelColors.questSatisfied : PanelColors.stat)
               }
               .width('100%')
 
-              ForEach(questProgress(quest.questId)?.items ?? [], (item: QuestGoalProgress) => {
-                Row({ space: 12 }) {
-                  Text(item.description)
-                    .fontSize(16)
-                    .fontWeight(item.satisfied ? FontWeight.Bold : FontWeight.Medium)
-                    .fontColor(item.satisfied ? PanelColors.questSatisfied : PanelColors.txtPrimary)
-                    .layoutWeight(1)
-                  Text(item.label)
-                    .fontSize(22)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(item.satisfied ? PanelColors.questSatisfied : PanelColors.stat)
-                    .flexShrink(0)
+              ForEach(this.detailProgress?.items ?? [], (item: QuestGoalProgress) => {
+                Column({ space: 10 }) {
+                  Row({ space: 8 }) {
+                    Text(item.description)
+                      .fontSize(16)
+                      .fontWeight(item.satisfied ? FontWeight.Bold : FontWeight.Medium)
+                      .fontColor(item.satisfied ? PanelColors.questSatisfied : PanelColors.txtPrimary)
+                      .layoutWeight(1)
+                    Text(item.label)
+                      .fontSize(20)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(item.satisfied ? PanelColors.questSatisfied : PanelColors.stat)
+                      .flexShrink(0)
+                    if (quest.state === QUEST_STATE_ACTIVE && this.editing?.key !== item.key) {
+                      Button('修改').height(32).fontSize(13).backgroundColor(PanelColors.bgInfoOn)
+                        .fontColor(PanelColors.questReady).enabled(!this.saving)
+                        .onClick(() => {
+                          this.saveMessage = '';
+                          this.draft = String(item.count);
+                          this.editing = item;
+                        })
+                    }
+                  }.width('100%')
+                  if (quest.state === QUEST_STATE_ACTIVE && this.editing?.key === item.key) {
+                    this.CountEditor(item)
+                  }
                 }
                 .width('100%')
                 .padding(12)
                 .backgroundColor(PanelColors.bg)
                 .borderRadius(8)
-              }, (item: QuestGoalProgress) => `${item.key}-${item.label}-${revision}`)
+              }, (item: QuestGoalProgress) => `${item.editToken}-${item.label}-${quest.state}`)
+              if (this.saveMessage) {
+                Text(this.saveMessage).fontSize(13).fontColor('#FFAA80').width('100%')
+              }
             }
             .width('100%')
             .padding(16)
             .backgroundColor(PanelColors.bgInfoOn)
             .borderRadius(12)
 
-            Text(questProgress(quest.questId)?.note ?? '')
+            Text(this.detailProgress?.note ?? '')
               .fontSize(12)
               .fontColor(PanelColors.txtSub)
               .width('100%')

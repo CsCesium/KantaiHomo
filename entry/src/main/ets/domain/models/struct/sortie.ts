@@ -15,6 +15,7 @@ export type SortieResult = 'ongoing' | 'cleared' | 'retreated' | 'sunk';
 
 export interface SortieContext {
   sortieId: string;           // UUID
+  resourceMemberId?: number;  // 仅真实出击在出发时绑定，用于核对返港账号
 
   // 地图信息
   mapAreaId: number;

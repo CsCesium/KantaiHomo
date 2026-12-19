@@ -34,6 +34,7 @@ export interface ApiStateFields {
 
   // 资源
   api_material?: ApiMaterialItemRaw[];
+  api_after_material?: number[];
   api_bauxite?: number;
 
   api_deck?: unknown;
@@ -122,6 +123,7 @@ export function detectStateFields(data: unknown): StateFieldsDetection {
 
   result.hasAdmiral = !!obj.api_basic;
   result.hasMaterials = (Array.isArray(obj.api_material) && obj.api_material.length > 0) ||
+    (Array.isArray(obj.api_after_material) && obj.api_after_material.length > 0) ||
     typeof obj.api_bauxite === 'number';
   result.hasDecks = hasRawField(obj.api_deck_port, isDeckRaw) ||
     hasRawField(obj.api_deck_data, isDeckRaw) ||

@@ -120,11 +120,13 @@ export default struct TriFoldDashboard {
           .fontColor(PanelColors.txtPrimary)
         Blank().layoutWeight(1)
         if (claimableQuestCount(this.quests, questProgress) > 0) {
-          Text(`✦ ${claimableQuestCount(this.quests, questProgress)} 项完成`)
+          Text(`${claimableQuestCount(this.quests, questProgress)} 项完成`)
             .fontSize(PanelDimens.fontSm)
             .fontWeight(FontWeight.Bold)
             .fontColor(PanelColors.questReady)
             .padding({ left: 6, right: 6 })
+            .outline({ width: 1, color: PanelColors.questReady, radius: PanelDimens.radius })
+            .shadow({ radius: 5, color: PanelColors.questGlow })
             .onClick(() => { this.selectKind(1); })
         }
         Text(`双击切换 · ${this.activeKind + 1}/${DASHBOARD_TITLES.length}`)
@@ -134,8 +136,7 @@ export default struct TriFoldDashboard {
       .width('100%')
       .height(32)
       .padding({ left: 10, right: 10 })
-      .backgroundColor(this.activeKind === 1 && claimableQuestCount(this.quests, questProgress) > 0 ?
-        PanelColors.questReadyBg : PanelColors.bgHeader)
+      .backgroundColor(PanelColors.bgHeader)
       .alignItems(VerticalAlign.Center)
 
       Scroll(this.scroller) {
@@ -159,7 +160,7 @@ export default struct TriFoldDashboard {
     .width('100%')
     .height('100%')
     .backgroundColor(PanelColors.bg)
-    .borderWidth(this.activeKind === 1 && claimableQuestCount(this.quests, questProgress) > 0 ? 2 : 1)
+    .borderWidth(1)
     .borderColor(this.activeKind === 1 && claimableQuestCount(this.quests, questProgress) > 0 ?
       PanelColors.questReady : PanelColors.rowBorder)
     .clip(true)

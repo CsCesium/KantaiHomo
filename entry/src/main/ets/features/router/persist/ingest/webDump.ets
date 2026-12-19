@@ -23,6 +23,7 @@ import { parseDump, ParseResult } from '../../../parsers/pipeline';
 import { dispatchEvent } from '../executor';
 import { parseSvdata, parseSvdataAndUnwrap } from '../../../utils/common';
 import { ApiStateFields, detectStateFields } from '../../../../domain/models/api/response';
+import type { ApiMaterialItemRaw } from '../../../../domain/models/api/materials';
 import {
   extractAndUpdateState,
   markShipsEscaped,
@@ -342,9 +343,13 @@ async function ingestDumpCore(dump: ApiDump, deps: PersistDeps): Promise<void> {
   // port 也交给专用 handler，保证先清战斗/出击临时状态再写入港内数据）
   const isCharge = dump.url?.includes('/api_req_hokyu/charge');
   const isPort = dump.url?.includes('/api_port/port');
+  const trackStock = !isPort && !isCharge && deps.repos?.material;
+  const previousStock = trackStock ? getMaterials() : null;
   if (!isCharge && !isPort) {
     try {
-      const apiData = parseSvdataAndUnwrap<ApiStateFields>(dump.responseText);
+      const apiData: ApiStateFields | null = dump.url?.includes('/api_get_member/material') ?
+        { api_material: parseSvdataAndUnwrap<ApiMaterialItemRaw[]>(dump.responseText) ?? [] } :
+        parseSvdataAndUnwrap<ApiStateFields>(dump.responseText);
       if(apiData) {
         const fields = detectStateFields(apiData);
         if (fields.hasAdmiral || fields.hasMaterials || fields.hasDecks || fields.hasShips ||
@@ -359,6 +364,22 @@ async function ingestDumpCore(dump: ApiDump, deps: PersistDeps): Promise<void> {
   patchPanelStateFromHenseiRequest(dump);
   patchPanelStateFromNyukyoRequest(dump);
   patchPanelStateFromKaisouRequest(dump);
+
+  // Some material responses have no parser events. Record their merged state before the early return below.
+  if (trackStock) {
+    const stock = getMaterials();
+    if (stock && stock !== previousStock) {
+      try {
+        await deps.repos.material.appendIfChanged({
+          fuel: stock.fuel, ammo: stock.ammo, steel: stock.steel, bauxite: stock.bauxite,
+          instantBuild: stock.instantBuild, instantRepair: stock.instantRepair,
+          devMaterial: stock.devMaterial, screw: stock.screw, updatedAt: stock.capturedAt,
+        });
+      } catch (error) {
+        console.warn('[ingest] material history failed:', String(error));
+      }
+    }
+  }
 
   // 退避机制：实际 goback_port 请求体通常只包含 api_token/api_verno，
   // 退避对象来自上一条 battleresult.api_escape。BattleHandler 会先把候选 UID

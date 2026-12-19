@@ -28,6 +28,7 @@ import {
   normalizeShips
 } from "../../domain/models";
 import { ApiSlotItemRaw } from "../../domain/models/api/slotitem";
+import type { MaterialId } from "../../domain/models/api/materials";
 
 /** API 响应中可能包含的状态字段 */
 interface StateFields {
@@ -35,7 +36,8 @@ interface StateFields {
   api_basic?: ApiBasicRaw;
 
   // 资源
-  api_material?: ApiMaterialItemRaw[];
+  api_material?: ApiMaterialItemRaw[] | number[];
+  api_after_material?: number[];
   api_bauxite?: number;
 
   // 舰队 (port 使用 api_deck_port, 其他使用 api_deck_data)
@@ -155,7 +157,19 @@ export function extractAndUpdateState(
 
   // 提取各字段
   const admiralRaw = data.api_basic;
-  const materialsRaw = data.api_material;
+  const rawStock = data.api_after_material ?? data.api_material;
+  const materialsRaw: ApiMaterialItemRaw[] = [];
+  if (Array.isArray(rawStock)) {
+    rawStock.forEach((item, index) => {
+      if (typeof item === 'number') {
+        if (index < 8 && rawStock.length >= 4 && Number.isInteger(item) && item >= 0) {
+          materialsRaw.push({ api_id: (index + 1) as MaterialId, api_value: item });
+        }
+      } else if (item && item.api_id >= 1 && item.api_id <= 8 && Number.isInteger(item.api_value) && item.api_value >= 0) {
+        materialsRaw.push(item);
+      }
+    });
+  }
   const decksRaw: ApiDeckPortRaw[] = [
     ...rawFieldToArray<ApiDeckPortRaw>(data.api_deck_port, isDeckRaw),
     ...rawFieldToArray<ApiDeckPortRaw>(data.api_deck_data, isDeckRaw),
@@ -196,7 +210,7 @@ export function extractAndUpdateState(
     if (doAdmiral && admiralRaw) {
       portData.admiral = normalizeAdmiral(admiralRaw, now);
     }
-    if (doMaterials && materialsRaw) {
+    if (doMaterials && materialsRaw.length > 0) {
       portData.materials = normalizeMaterials(materialsRaw, now);
     }
     if (doDecks && decksRaw.length > 0) {
@@ -330,7 +344,7 @@ export function hasStateFields(apiData: unknown): {
   const data = apiData as StateFields;
 
   const hasAdmiral = !!data.api_basic;
-  const hasMaterials = (!!data.api_material && data.api_material.length > 0) || typeof data.api_bauxite === 'number';
+  const hasMaterials = !!data.api_material?.length || !!data.api_after_material?.length || typeof data.api_bauxite === 'number';
   const hasDecks = rawFieldToArray<ApiDeckPortRaw>(data.api_deck_port, isDeckRaw).length > 0 ||
     rawFieldToArray<ApiDeckPortRaw>(data.api_deck_data, isDeckRaw).length > 0 ||
     rawFieldToArray<ApiDeckPortRaw>(data.api_deck, isDeckRaw).length > 0;

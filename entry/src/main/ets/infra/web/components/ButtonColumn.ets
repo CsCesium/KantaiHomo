@@ -16,6 +16,7 @@ export default struct LeftButtonColumn {
   @Event onOpenExpeditionInfo: () => void;
   @Event onOpenRemodelInfo: () => void;
   @Event onOpenSortieLog: () => void;
+  @Event onOpenResourceLog: () => void;
   @Param lrMode: 'portraitFit' | 'landscapeWithDashboard' = 'landscapeWithDashboard';
   @Param rotateEnabled: boolean = true;
   @Param panelActive: boolean = false;
@@ -141,6 +142,7 @@ export default struct LeftButtonColumn {
       { value: '改修', action: () => this.onOpenRemodelInfo?.() },
       { value: '远征', action: () => this.onOpenExpeditionInfo?.() },
       { value: '出击日志', action: () => this.onOpenSortieLog?.() },
+      { value: '资源日志', action: () => this.onOpenResourceLog?.() },
     ])
   }
 

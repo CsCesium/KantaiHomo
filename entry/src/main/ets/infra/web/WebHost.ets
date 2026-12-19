@@ -36,6 +36,7 @@ import ExpeditionInfoPage from "../../app/pages/components/info/ExpeditionInfoPa
 import RemodelInfoPage from "../../app/pages/components/info/RemodelInfoPage";
 import ShipInfoPage from "../../app/pages/components/info/ShipInfoPage";
 import SortieLogPage from "../../app/pages/components/info/SortieLogPage";
+import ResourceLogPage from "../../app/pages/components/info/ResourceLogPage";
 import { APP_STORAGE_SESSION_LOGOUT_REV } from "./session/logout";
 import { registerWebHostPageVisibleHandler } from "./pageVisibility";
 import { setLauncherSwipeBlocked } from "./launcherSwipeGuard";
@@ -146,6 +147,7 @@ export default struct WebHost {
   @State private expeditionInfoVisible: boolean = false;
   @State private remodelInfoVisible: boolean = false;
   @State private sortieLogVisible: boolean = false;
+  @State private resourceLogVisible: boolean = false;
 
   private windowStatusCb?: (nextStatus: window.WindowStatusType) => void;
   private foldStatusCb?: (status: display.FoldStatus) => void;
@@ -700,7 +702,8 @@ export default struct WebHost {
       this.equipInfoVisible ||
       this.remodelInfoVisible ||
       this.expeditionInfoVisible ||
-      this.sortieLogVisible;
+      this.sortieLogVisible ||
+      this.resourceLogVisible;
   }
 
   private syncLauncherSwipeBlocked(): void {
@@ -729,6 +732,11 @@ export default struct WebHost {
 
   private openSortieLog(): void {
     this.sortieLogVisible = true;
+    this.syncLauncherSwipeBlocked();
+  }
+
+  private setResourceLogVisible(visible: boolean): void {
+    this.resourceLogVisible = visible;
     this.syncLauncherSwipeBlocked();
   }
 
@@ -1154,6 +1162,7 @@ export default struct WebHost {
               onOpenRemodelInfo: () => this.openRemodelInfo(),
               onOpenExpeditionInfo: () => this.openExpeditionInfo(),
               onOpenSortieLog: () => this.openSortieLog(),
+              onOpenResourceLog: () => this.setResourceLogVisible(true),
               lrMode: this.lrLayoutForced ? 'portraitFit' : 'landscapeWithDashboard',
               rotateEnabled: this.canToggleLrLayout(),
               panelActive: this.isFloatOverlayVisible(),
@@ -1243,6 +1252,7 @@ export default struct WebHost {
                 onOpenRemodelInfo: () => this.openRemodelInfo(),
                 onOpenExpeditionInfo: () => this.openExpeditionInfo(),
                 onOpenSortieLog: () => this.openSortieLog(),
+                onOpenResourceLog: () => this.setResourceLogVisible(true),
                 lrMode: this.lrLayoutForced ? 'portraitFit' : 'landscapeWithDashboard',
                 rotateEnabled: this.canToggleLrLayout(),
                 panelActive: this.isFloatOverlayVisible(),
@@ -1281,6 +1291,7 @@ export default struct WebHost {
               onOpenRemodelInfo: () => this.openRemodelInfo(),
               onOpenExpeditionInfo: () => this.openExpeditionInfo(),
               onOpenSortieLog: () => this.openSortieLog(),
+              onOpenResourceLog: () => this.setResourceLogVisible(true),
               lrMode: this.lrLayoutForced ? 'portraitFit' : 'landscapeWithDashboard',
               rotateEnabled: this.canToggleLrLayout(),
               panelActive: this.isFloatOverlayVisible(),
@@ -1350,6 +1361,11 @@ export default struct WebHost {
         ExpeditionInfoPage({
           onClose: () => this.closeExpeditionInfo(),
         })
+          .width('100%')
+          .height('100%')
+      }
+      if (this.resourceLogVisible) {
+        ResourceLogPage({ onClose: () => this.setResourceLogVisible(false) })
           .width('100%')
           .height('100%')
       }

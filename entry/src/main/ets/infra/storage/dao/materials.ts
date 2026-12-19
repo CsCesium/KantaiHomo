@@ -46,6 +46,25 @@ export async function listLatest(limit: number): Promise<MaterialsRow[]> {
   return readRows(rs, mapRow);
 }
 
+/** Last known inventory at each boundary, plus the first observation for new users.
+ * Indexed lookups keep this bounded even with years of history. */
+export async function sampleHistory(start: number, end: number, step: number): Promise<MaterialsRow[]> {
+  if (step <= 0 || start > end || (end - start) / step > 366) return [];
+  const rs = await query(
+    `WITH RECURSIVE ticks(t) AS (
+       SELECT ? UNION ALL SELECT MIN(t + ?, ?) FROM ticks WHERE t < ?
+     )
+     SELECT * FROM materials_history WHERE id IN (
+       SELECT (SELECT id FROM materials_history WHERE updatedAt <= t ORDER BY updatedAt DESC, id DESC LIMIT 1)
+         FROM ticks
+       UNION SELECT (SELECT id FROM materials_history WHERE updatedAt <= ? ORDER BY updatedAt, id LIMIT 1)
+         WHERE NOT EXISTS (SELECT 1 FROM materials_history WHERE updatedAt <= ?)
+     ) ORDER BY updatedAt, id`,
+    [start, step, end, end, end, start]
+  );
+  return readRows(rs, mapRow);
+}
+
 export async function listBetween(startMs: number, endMs: number, limit: number): Promise<MaterialsRow[]> {
   const rs = await query(
     `SELECT * FROM materials_history WHERE updatedAt >= ? AND updatedAt <= ? ORDER BY updatedAt ASC, id ASC LIMIT ?`,

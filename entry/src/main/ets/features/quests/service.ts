@@ -13,7 +13,7 @@ import { QuestCounter } from './counter';
 import { satisfiesQuestFormation } from './formation';
 import { extractQuestEvents, QuestApiData, QuestEventContext, QuestBattleContext } from './events';
 import { QuestShipCatalog, QuestShipMaster } from './shipMetadata';
-import type { QuestFleetShip, QuestFormationDefinition, QuestGoalFile, QuestProgressView } from './types';
+import type { QuestFleetShip, QuestFormationDefinition, QuestGoalFile, QuestGoalProgress, QuestProgressView } from './types';
 
 interface QuestRawMaster { api_id: number; api_name: string; api_stype?: number; api_ctype?: number; api_aftershipid?: string; }
 interface QuestResponseData extends QuestApiData {
@@ -88,7 +88,24 @@ export function subscribeQuestTracking(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
-export function questProgress(id: number): QuestProgressView | null { return counter?.progress(id) ?? null; }
+export function questProgress(id: number): QuestProgressView | null { return counter?.progress(id, account) ?? null; }
+export async function setQuestGoalCount(id: number, goal: QuestGoalProgress, count: number): Promise<boolean> {
+  let applied = false;
+  await serializeOperation(async () => {
+    await ensureAccount();
+    if (!counter) return;
+    const expired = counter.expire(Date.now());
+    const current = questProgress(id)?.items.find(item => item.key === goal.key);
+    if (current && current.editToken === goal.editToken) {
+      applied = counter.setGoalCount(id, goal.key, count);
+    }
+    if (applied || expired) {
+      publishQuests();
+      await save();
+    }
+  });
+  return applied;
+}
 function fleetFromUids(uids: number[]): QuestFleetShip[] {
   const state = getGameState().getState();
   const result: QuestFleetShip[] = [];

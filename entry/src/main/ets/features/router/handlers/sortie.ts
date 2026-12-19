@@ -24,7 +24,8 @@ import { startSortie, moveToNextCell, getSortieContext } from '../../../domain/s
 import { publishAlert } from '../../alerts/bus';
 import { SortieNextAlert, SortieStartTaihaAlert, TaihaWarningAlert } from '../../alerts/type';
 import { getLastBattleHasTaihaRisk, getLastBattleTaihaShips, resetLastBattleState } from '../../alerts/lastBattleState';
-import { getShipMasterName, clearBattleState, getLbas, getSlotItemMasterId,
+import { inventory } from '../../resources/log';
+import { getShipMasterName, clearBattleState, getLbas, getSlotItemMasterId, getAdmiral, getMaterials,
   getDeck,
   getDeckShips,
   getShipSpecialEquip,
@@ -99,6 +100,8 @@ class SortieHandler implements Handler {
     PersistDeps: PersistDeps
   ): Promise<void> {
     const { mapAreaId, mapInfoNo, cellId, cell, deckId, combinedType, fleetSnapshot, fleetSnapshotEscort } = payload;
+    const memberId = getAdmiral()?.memberId;
+    const stock = inventory(getMaterials());
     // 新出击：重置上次战斗的大破风险状态
     resetLastBattleState();
     // 新出击：清空本次出击资源累计
@@ -133,6 +136,7 @@ class SortieHandler implements Handler {
       combinedType,
       actualFleetSnapshotEscort
     );
+    context.resourceMemberId = memberId;
     // SORTIE_START may not otherwise mutate GameState. Notify sidebar subscribers
     // after the context is set so sortie-only display state updates immediately.
     clearBattleState();
@@ -165,6 +169,7 @@ class SortieHandler implements Handler {
           ammoUsed: 0,
           startedAt: context.startTime,
         });
+        row.stockBeforeJson = JSON.stringify(stock);
         await PersistDeps.repos.sortie.insert(row);
       } catch (e) {
         console.error('[sortie] save failed:', String(e));

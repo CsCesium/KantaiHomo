@@ -519,14 +519,15 @@ export default struct BottomPanel {
           if (idx < 4) {
             this.FleetTabIcon(idx)
           } else {
-            Text(idx === 8 && claimableQuestCount(this.quests, questProgress) > 0 ? '任务 ✦' : FLEET_TABS_LABEL[idx])
+            Text(FLEET_TABS_LABEL[idx])
               .fontSize(PanelDimens.fontLg)
               .fontWeight(this.activeFleet === idx ? FontWeight.Bold : FontWeight.Normal)
-              .fontColor(idx === 8 && claimableQuestCount(this.quests, questProgress) > 0 ? PanelColors.questReady : PanelColors.txtTabOn)
-              .backgroundColor(idx === 8 && claimableQuestCount(this.quests, questProgress) > 0 ? PanelColors.questReadyBg :
-                FLEET_TAB_COLORS[idx] ?? PanelColors.bgTabInactive)
+              .fontColor(PanelColors.txtTabOn)
+              .backgroundColor(FLEET_TAB_COLORS[idx] ?? PanelColors.bgTabInactive)
               .opacity(this.activeFleet === idx || (idx === 8 && claimableQuestCount(this.quests, questProgress) > 0) ? 1.0 : 0.38)
-              .shadow({ radius: idx === 8 && claimableQuestCount(this.quests, questProgress) > 0 ? 6 : 0, color: '#88ffd166' })
+              .outline({ width: idx === 8 && claimableQuestCount(this.quests, questProgress) > 0 ? 1.5 : 0,
+                color: PanelColors.questReady, radius: PanelDimens.radius })
+              .shadow({ radius: idx === 8 && claimableQuestCount(this.quests, questProgress) > 0 ? 6 : 0, color: PanelColors.questGlow })
               .padding({ left: 10, right: 10, top: 5, bottom: 5 })
               .borderRadius(PanelDimens.radius)
               .onClick(() => { this.selectFleet(idx); })

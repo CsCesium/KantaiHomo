@@ -364,6 +364,42 @@ function serviceHarness(storage = new Map()) {
       requestBody:params,responseText:'svdata='+JSON.stringify({api_result:result,api_data:data})})};
 }
 
+test('manual counts survive refresh and restart, then auto-count and highlight without claiming', async () => {
+  const h=serviceHarness();
+  await h.sync([quest(503)]);
+  const goal=h.service.questProgress(503).items[0];
+  assert.equal(goal.required,5);
+  for(const value of [-1,1.5,6,NaN]) assert.equal(await h.service.setQuestGoalCount(503,goal,value),false);
+  assert.equal(await h.service.setQuestGoalCount(503,goal,4),true);
+  assert.equal(await h.service.setQuestGoalCount(503,goal,2),false);
+  const r=serviceHarness(h.storage);
+  await r.sync([quest(503)]);
+  assert.equal(r.service.questProgress(503).items[0].count,4);
+  await r.api('/api_req_nyukyo/start');
+  assert.equal(claimableQuestCount(r.state.quests,r.service.questProgress),1);
+  assert.equal(r.state.quests[0].state,2);
+  assert.equal(await r.service.setQuestGoalCount(503,r.service.questProgress(503).items[0],0),true);
+  assert.equal(claimableQuestCount(r.state.quests,r.service.questProgress),0);
+  await r.sync([quest(503,2,2)]);
+  assert.equal(r.service.questProgress(503).items[0].count,4);
+  await r.sync([quest(503,3)]);
+  assert.equal(await r.service.setQuestGoalCount(503,r.service.questProgress(503).items[0],0),false);
+});
+
+test('manual edits target one goal in one account and ignore paused quests',async()=>{
+  const h=serviceHarness();
+  await h.sync([quest(214)]);
+  const goals=h.service.questProgress(214).items;
+  assert.ok(goals.length>1);
+  assert.equal(await h.service.setQuestGoalCount(214,goals[1],1),true);
+  assert.equal(h.service.questProgress(214).items[0].count,goals[0].count);
+  await h.service.changeTrackedQuestState(214,1,Date.now());
+  assert.equal(await h.service.setQuestGoalCount(214,goals[0],1),false);
+  h.state.admiral.memberId=102;
+  await h.sync([quest(214)]);
+  assert.equal(await h.service.setQuestGoalCount(214,goals[0],1),false);
+});
+
 test('local count events publish completion to panel subscribers without another quest API response', async () => {
   const h=serviceHarness();
   await h.sync([quest(503)]);

@@ -489,6 +489,7 @@ export interface BattleRecordRepository {
 
 export interface SortieRecordRow {
   id: string;
+  stockBeforeJson?: string | null;
 
   mapAreaId: number;
   mapInfoNo: number;
@@ -512,7 +513,25 @@ export interface SortieRecordRow {
   createdAt: number;
 }
 
+export interface SortieReturn {
+  id: string;
+  endedAt: number;
+  stockAfterJson: string;
+  fuelUsed: number | null;
+  ammoUsed: number | null;
+}
+
+export interface SortieResourceRow extends SortieReturn {
+  startedAt: number;
+  mapAreaId: number;
+  mapInfoNo: number;
+  deckId: number;
+  combinedType: number;
+  stockBeforeJson: string;
+}
+
 export interface SortieRecordRepository {
+  recordReturn(row: SortieReturn): Promise<void>;
   insert(row: SortieRecordRow): Promise<void>;
   update(row: SortieRecordRow): Promise<void>;
   get(id: string): Promise<SortieRecordRow | null>;

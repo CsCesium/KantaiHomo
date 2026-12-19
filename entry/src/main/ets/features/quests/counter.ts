@@ -99,6 +99,7 @@ export class QuestCounter {
         this.records.delete(id); changed = true;
       } else if (record.resetPeriod !== resetPeriod) {
         record.counts = {}; record.estimated = true; record.resetPeriod = resetPeriod; changed = true;
+        delete record.correctedAtFlag;
       }
     }
     if (changed) this.pages.clear();
@@ -127,8 +128,13 @@ export class QuestCounter {
         record.counts[goal.key] = Number.isFinite(saved) ? Math.max(0, Math.min(saved, goal.required)) : goal.init ?? 0;
         if (quest.state === 3) record.counts[goal.key] = goal.required;
       }
-      if (quest.state === 3) record.estimated = false;
+      if (quest.state === 3) {
+        record.estimated = false;
+        delete record.correctedAtFlag;
+      }
       else if (quest.state === 2 && def?.goals.length === 1 && quest.progress !== undefined) {
+        if (record.correctedAtFlag === quest.progress) continue;
+        delete record.correctedAtFlag;
         const goal = def.goals[0];
         // Progress flags are coarse hints, not completion. Small targets can round
         // 80% up to the full target (e.g. 4 * .8 -> 4); state 2 must stay below it.
@@ -176,7 +182,18 @@ export class QuestCounter {
     }
     return changed;
   }
-  progress(id: number): QuestProgressView | null {
+  setGoalCount(id: number, key: string, count: number): boolean {
+    const record = this.records.get(id);
+    const definition = this.definitions.get(id);
+    const goal = definition?.goals.find(item => item.key === key);
+    if (!record || record.quest.state !== 2 || !goal ||
+        !Number.isInteger(count) || count < 0 || count > goal.required) return false;
+    record.counts[key] = count;
+    record.estimated = true;
+    if (definition?.goals.length === 1) record.correctedAtFlag = record.quest.progress ?? 0;
+    return true;
+  }
+  progress(id: number, account = ''): QuestProgressView | null {
     const record = this.records.get(id);
     const def = this.definitions.get(id);
     if (!record || !def?.goals.length) return null;
@@ -186,6 +203,9 @@ export class QuestCounter {
     const prefix = record.estimated ? '≈' : '';
     const items = def.goals.map((goal, i) => ({
       key: goal.key,
+      count: counts[i],
+      required: goal.required,
+      editToken: `${account}/${id}/${record.period}/${record.resetPeriod}/${goal.key}/${counts[i]}`,
       description: goal.description ?? goal.event,
       label: `${prefix}${counts[i]}/${goal.required}`,
       satisfied: goal.required > 0 && counts[i] >= goal.required,

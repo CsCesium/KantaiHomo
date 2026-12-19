@@ -17,7 +17,8 @@ import {
 import { updateFromPort, updateAdmiral, updateMaterials, updateDecks, updateNdocks, updateKdocks,
   updateShips, clearBattleState, clearEscapedShips, clearSortieResourceGains,
   clearSpecialAttackTriggeredShips } from '../../state';
-import { clearSortieContext } from '../../../domain/service';
+import { clearSortieContext, getSortieContext } from '../../../domain/service';
+import { sortieReturn } from '../../resources/log';
 import { registerHandler } from '../persist/registry';
 import { Handler, HandlerEvent, PersistDeps } from '../persist/type';
 import { triggerNdockChanged } from '../../../features/alerts/module/ndockTrigger';
@@ -53,6 +54,7 @@ class PortPersistHandler implements Handler {
   }
   private async handleSnapshot(payload: PortSnapshot, ts: number, deps: PersistDeps): Promise<void> {
     const snapshot = payload;
+    const sortie = getSortieContext();
     // 先清空战斗 / 出击 / 退避 / 出击资源累计状态，再写入入港数据，
     // 保证 BattlePreview 在返港时能正确退场。
     clearBattleState();
@@ -68,6 +70,14 @@ class PortPersistHandler implements Handler {
       ships: snapshot.ships,
     });
     console.info('[port] snapshot updated to GameState');
+    if (sortie && deps.repos?.sortie) {
+      try {
+        const row = sortieReturn(sortie, snapshot);
+        if (row) await deps.repos.sortie.recordReturn(row);
+      } catch (error) {
+        console.warn('[port] sortie resource log failed:', String(error));
+      }
+    }
     return;
   }
 

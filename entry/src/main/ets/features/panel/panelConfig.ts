@@ -37,8 +37,8 @@ export const PanelColors = {
   // Stats
   stat:          '#56d8e0',   // all stat value columns (bright teal)
   questSatisfied: '#81c784', // a quest subgoal has reached its target
-  questReady:     '#ffd166', // server completion or all local goals satisfied
-  questReadyBg:   '#49391d',
+  questReady:     '#52E6FF',
+  questGlow:      '#B000CAFF',
 
   // HP states
   hpOk:          '#43a047',   // hp ratio > 75%  — green

@@ -73,11 +73,16 @@ export interface QuestCountRecord {
   quest: QuestSnapshot;
   counts: Record<string, number>;
   estimated: boolean;
+  /** Keep a manual correction until the server reports a different progress band. */
+  correctedAtFlag?: number;
   period: string;
   resetPeriod: string;
 }
 export interface QuestGoalProgress {
   key: string;
+  count: number;
+  required: number;
+  editToken: string;
   description: string;
   label: string;
   /** The local count has reached this subgoal's target; not the server quest state. */
