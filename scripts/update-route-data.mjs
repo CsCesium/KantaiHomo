@@ -16,6 +16,39 @@ const names = {};
 const counts = [6, 5, 5, 5, 6, 5, 5];
 await mkdir(dir, { recursive: true });
 
+function hqBands(min, max) {
+  if (typeof min !== 'number' && typeof max !== 'number') return undefined;
+  const lo = typeof min === 'number' ? min : 1;
+  const hi = typeof max === 'number' ? max : 120;
+  const bands = [];
+  if (lo <= 99 && hi >= 1) bands.push('1-99');
+  if (lo <= 119 && hi >= 100) bands.push('100-119');
+  if (hi >= 120 && lo <= 120) bands.push('120');
+  return bands.length ? bands : undefined;
+}
+
+// KCNav responses are currently aggregated when this script runs. Preserve
+// dimensions when a future endpoint or a saved fixture provides them, so a
+// later refresh can split by incoming edge, stage, or HQ band without changing
+// the bundled model again.
+function encounterScope(enemy) {
+  const incoming = [];
+  for (const value of [enemy.edge, enemy.edgeId, ...(Array.isArray(enemy.edges) ? enemy.edges : [])]) {
+    if (typeof value === 'number' && Number.isInteger(value)) incoming.push(value);
+  }
+  const stages = [];
+  for (const value of [enemy.stage, enemy.phase, enemy.gaugeNum]) {
+    if (typeof value === 'number' && Number.isInteger(value) && value > 0) stages.push(value);
+  }
+  const bands = Array.isArray(enemy.hqBands) ? enemy.hqBands.filter(v => ['1-99', '100-119', '120'].includes(v)) :
+    hqBands(enemy.minHqLevel, enemy.maxHqLevel);
+  const scope = {};
+  if (incoming.length) scope.incomingEdges = [...new Set(incoming)].sort((a, b) => a - b);
+  if (stages.length) scope.stages = [...new Set(stages)].sort((a, b) => a - b);
+  if (bands?.length) scope.hqBands = [...new Set(bands)];
+  return Object.keys(scope).length ? scope : undefined;
+}
+
 async function read(file, path) {
   const target = join(dir, file + '.json');
   if (!options.includes('--fetch')) return JSON.parse(await readFile(target, 'utf8')).result;
@@ -63,9 +96,11 @@ for (const [index, count] of counts.entries()) {
       if (!groups.has(enemy.node)) groups.set(enemy.node, new Map());
       const group = groups.get(enemy.node);
       const formation = enemy.formation;
-      const key = JSON.stringify([formation, main, escort]);
+      const scope = encounterScope(enemy);
+      const key = JSON.stringify([formation, main, escort, scope ?? null]);
       const item = group.get(key) ?? { formation, main, escort, count: 0 };
       item.count += enemy.count;
+      if (scope) item.scope = scope;
       group.set(key, item);
     }
 

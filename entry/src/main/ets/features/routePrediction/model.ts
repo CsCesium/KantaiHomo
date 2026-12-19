@@ -3,6 +3,16 @@ export interface Encounter {
   main: number[];
   escort: number[];
   count: number;
+  /** Optional dimensions. Missing scope means the group is an unfiltered aggregate. */
+  scope?: EnemyEncounterScope;
+}
+
+export type EnemyHqBand = '1-99' | '100-119' | '120';
+
+export interface EnemyEncounterScope {
+  incomingEdges?: number[];
+  stages?: number[];
+  hqBands?: EnemyHqBand[];
 }
 
 export interface RouteNode {
