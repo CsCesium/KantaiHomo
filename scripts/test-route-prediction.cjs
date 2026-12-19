@@ -313,6 +313,23 @@ test('all permanent maps validate topology and remove stray encounters reported 
   assert.deepEqual([branches, manual, origins], [209, 12, 3]);
 });
 
+test('all regular map stages have explicit automatic branch handlers', () => {
+  for (const m of atlas.maps) {
+    for (let stage = 1; stage <= m.breakpoints.length + 1; stage++) {
+      const limit = m.breakpoints[stage - 1] ?? Infinity;
+      const choices = new Map();
+      for (const node of m.nodes.filter(n => n.type === 91)) {
+        const edge = m.edges.find(e => e.from === node.id && e.id < limit);
+        if (edge) choices.set(node.id, edge.to);
+      }
+      const result = predictRoute(m, fleet('CV CVL CL DD DD DD'), choices, stage);
+      const fallback = result.nodes.filter(n => n.reasons.includes('暂无带路规则'));
+      assert.deepEqual(fallback, [], m.id + ' stage ' + stage);
+      assert.ok(result.paths.length > 0, m.id + ' stage ' + stage + ' has no path');
+    }
+  }
+});
+
 test('game atlas uses a versioned local image first, ignores partial downloads, then requests only the game image', async () => {
   const cache = path.join(root, 'ets/features/resourceCache');
   const files = path.join(root, 'ets/features/routePrediction');
