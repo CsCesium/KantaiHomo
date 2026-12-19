@@ -18,10 +18,10 @@ export function central(key: string, f: RouteFleet): Decision | undefined {
       return f.AS ? rest : first('I', 15, rest, '无潜水母舰');
     }
     case '6-1/H':
-      if (f.AS) return scout(f.adjusted, 4, 20, 25, 'E', 'K');
-      if (f.adjusted[3] < 20) return go('E', '索敌 ×4 不足 20');
-      if (f.adjusted[3] < 25) return unknown('无潜水母舰，索敌 ×4 在 20 至不足 25', 'E', 'J', 'K');
-      return scout(f.adjusted, 4, 25, 36, 'J', 'K');
+      if (f.AS) return scout(f.scores, 4, 20, 25, 'E', 'K');
+      if (f.scores[3] < 20) return go('E', '索敌 ×4 不足 20');
+      if (f.scores[3] < 25) return unknown('无潜水母舰，索敌 ×4 在 20 至不足 25', 'E', 'J', 'K');
+      return scout(f.scores, 4, 25, 36, 'J', 'K');
 
     case '6-2/1':
       if (light >= 4) return go('B', '轻巡与驱逐至少 4 艘');
@@ -38,7 +38,7 @@ export function central(key: string, f: RouteFleet): Decision | undefined {
       return go(big || f.DD <= 2 || light <= 4 ? 'F' : 'H', '按大型舰、驱逐与轻巡判断');
     case '6-2/E':
       if (f.DD <= 1 || f.battleships >= 2 || f.carriers >= 2) return go('F', '驱逐不足或大型舰过多');
-      return scout(f.adjusted, 3, 43, 50, 'I', 'J');
+      return scout(f.scores, 3, 43, 50, 'I', 'J');
     case '6-2/H': return unknown('索敌 ×3 门槛未确定', 'G', 'K');
     case '6-2/I': return f.SS >= 4 ? go('G', '潜艇至少 4 艘') : scout(f.adjusted, 3, 35, 40, 'G', 'K');
 

@@ -104,7 +104,7 @@ export function north(key: string, f: RouteFleet): Decision | undefined {
     case '3-5/G': return scout(f.adjusted, 4, 23, 28, 'I', 'K');
     case '3-5/H':
       if (big >= 4 || (big >= 2 && f.LHA)) return go('J', '大型舰或扬陆舰限制');
-      return scout(f.adjusted, 4, 35, 40, 'J', 'K');
+      return scout(f.scores, 4, 35, 40, 'J', 'K');
   }
   return undefined;
 }

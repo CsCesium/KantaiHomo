@@ -114,7 +114,7 @@ export function west(key: string, f: RouteFleet, path: string[]): Decision | und
     case '4-5/K': {
       if (f.battleships + f.CV >= 4 || big >= 5) return go('M', '大型舰过多');
       if (path.includes('E') && d <= 1) return go('M', '经过 E 且护卫不足');
-      const check = scout(f.adjusted, 2, 60, 70, 'L', 'T');
+      const check = scout(f.scores, 2, 60, 70, 'L', 'T');
       return path.includes('E') || f.SS ? first('M', null, check, '经过 E 或含潜水系') : check;
     }
     case '4-5/M':
@@ -123,7 +123,7 @@ export function west(key: string, f: RouteFleet, path: string[]): Decision | und
       return go(f.plus || f.battleships + f.CV <= 1 ? 'N' : 'R', '按航速和大型舰数量判定');
     case '4-5/O':
       return !f.fast && f.CAV <= 1 ? go('N', '低速且航巡不超过 1 艘') : unknown('重型编成倾向 N', 'N', 'T');
-    case '4-5/Q': return scout(f.adjusted, 2, 50, 60, 'P', big >= 5 || !f.DD ? 'O' : 'N');
+    case '4-5/Q': return scout(f.scores, 2, 50, 60, 'P', big >= 5 || !f.DD ? 'O' : 'N');
     case '4-5/R':
       return go(f.plus || (f.fast && f.DD >= 2 && f.CAV + f.CL + f.AV) ? 'N' : 'S', '按航速、驱逐与辅助舰判断');
   }

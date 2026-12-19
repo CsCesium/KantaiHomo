@@ -84,6 +84,17 @@ test('3-2 counts radar ships, not items, and distinguishes fast, fast+ and faste
   }
 });
 
+test('reduced HQ correction applies only to the documented branch nodes', () => {
+  const ships = fleet('DD DD DD DD', 10, [22, 22, 22, 22]).ships;
+  const reduced = new RouteFleet(ships, [22, 22, 22, 22], 6);
+  const plain = new RouteFleet(ships, [22, 22, 22, 22]);
+  assert.equal(predictRoute(map('3-5'), reduced).edges.find(e => e.from === 'G' && e.to === 'K').probability, 1);
+  assert.equal(predictRoute(map('3-5'), plain).edges.find(e => e.from === 'G' && e.to === 'I').probability, 1);
+
+  const standard = new RouteFleet(fleet('BB BB CA DD DD DD').ships, [34, 34, 34, 34], 6);
+  assert.equal(predictRoute(map('3-5'), standard).edges.find(e => e.from === 'H' && e.to === 'J').probability, 1);
+});
+
 test('the overlay follows a fleet change, supports manual branches, and resets choices on map changes', async () => {
   // Exercise the component lifecycle with a fake ArkUI host, not an API server.
   const source = fs.readFileSync(path.join(root, 'ets/app/pages/components/info/RoutePredictionPage.ets'), 'utf8');

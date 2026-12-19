@@ -135,14 +135,14 @@ export function southwest(key: string, f: RouteFleet, stage: number): Decision |
       }
       if (key === '7-4/J') {
         const to = training ? 'P' : !heavy && (assault || escort || light) ? 'L' : 'K';
-        return to === 'K' ? go('K', '不满足护卫编成条件') : scout(f.adjusted, 4, 33, 37, 'K', to);
+        return to === 'K' ? go('K', '不满足护卫编成条件') : scout(f.scores, 4, 33, 37, 'K', to);
       }
       if (training) return go('P', '练巡与海防编成（待验证）');
-      if (f.adjusted[3] < 45) return go('N', '索敌 ×4 不足 45');
+      if (f.scores[3] < 45) return go('N', '索敌 ×4 不足 45');
       const diversion = f.BB + f.CV || f.FBB >= 2 || f.BBV >= 2 || carriers >= 2 || d <= 1;
-      const rest = diversion ? go('O', '主力舰或护卫限制') : f.adjusted[3] >= 57 ?
+      const rest = diversion ? go('O', '主力舰或护卫限制') : f.scores[3] >= 57 ?
         go('P', '索敌 ×4 达到参考值 57') : unknown('索敌 ×4 未达参考值 57，门槛待验证', 'O', 'P');
-      return f.adjusted[3] < 47 ? first('N', null, rest, '索敌 ×4 在 45 至不足 47') : rest;
+      return f.scores[3] < 47 ? first('N', null, rest, '索敌 ×4 在 45 至不足 47') : rest;
     }
     case '7-4/G': return unknown('索敌门槛未确定', 'I', 'L');
     case '7-4/K': return go('M', '目前仅观测到前往 M');
