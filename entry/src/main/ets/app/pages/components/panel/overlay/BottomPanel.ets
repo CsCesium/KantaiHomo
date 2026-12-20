@@ -519,18 +519,23 @@ export default struct BottomPanel {
           if (idx < 4) {
             this.FleetTabIcon(idx)
           } else {
-            Text(FLEET_TABS_LABEL[idx])
-              .fontSize(PanelDimens.fontLg)
-              .fontWeight(this.activeFleet === idx ? FontWeight.Bold : FontWeight.Normal)
-              .fontColor(PanelColors.txtTabOn)
-              .backgroundColor(FLEET_TAB_COLORS[idx] ?? PanelColors.bgTabInactive)
-              .opacity(this.activeFleet === idx || (idx === 8 && claimableQuestCount(this.quests, questProgress) > 0) ? 1.0 : 0.38)
-              .outline({ width: idx === 8 && claimableQuestCount(this.quests, questProgress) > 0 ? 1.5 : 0,
-                color: PanelColors.questReady, radius: PanelDimens.radius })
-              .shadow({ radius: idx === 8 && claimableQuestCount(this.quests, questProgress) > 0 ? 6 : 0, color: PanelColors.questGlow })
-              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-              .borderRadius(PanelDimens.radius)
-              .onClick(() => { this.selectFleet(idx); })
+            Stack() {
+              Text(FLEET_TABS_LABEL[idx])
+                .fontSize(PanelDimens.fontLg)
+                .fontWeight(this.activeFleet === idx ? FontWeight.Bold : FontWeight.Normal)
+                .fontColor(PanelColors.txtTabOn)
+                .backgroundColor(FLEET_TAB_COLORS[idx] ?? PanelColors.bgTabInactive)
+                .opacity(this.activeFleet === idx ? 1.0 : 0.38)
+                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                .borderRadius(PanelDimens.radius)
+            }
+            .backgroundColor(PanelColors.bgTabs)
+            .borderRadius(PanelDimens.radius)
+            .outline({ width: idx === QUEST_TAB_IDX && claimableQuestCount(this.quests, questProgress) > 0 ? 1.5 : 0,
+              color: PanelColors.questReady, radius: PanelDimens.radius })
+            .shadow({ radius: idx === QUEST_TAB_IDX && claimableQuestCount(this.quests, questProgress) > 0 ? 6 : 0,
+              color: PanelColors.questGlow })
+            .onClick(() => { this.selectFleet(idx); })
           }
         }, (_tab: string, idx: number) => `fleet-${idx}`)
       }
