@@ -137,6 +137,29 @@ export function tryReadCachedAsset(urlPath: string, search: string = ''): Cached
   }
 }
 
+// The map viewer knows the resource name, but not the version query last seen
+// by the WebView. Keep normal WebView requests on their exact cache key.
+export function latestCachedImage(urlPath: string): string | undefined {
+  const path = toCachePath(urlPath);
+  if (!path || !isImageAssetPath(urlPath)) return undefined;
+  const dir = path.substring(0, path.lastIndexOf('/'));
+  const base = path.substring(dir.length + 1);
+  let latest: string | undefined;
+  let time = -1;
+  try {
+    for (const name of fs.listFileSync(dir)) {
+      if (name.endsWith('.tmp') || (name !== base && !name.startsWith(base + '__q_'))) continue;
+      const file = dir + '/' + name;
+      const stat = fs.statSync(file);
+      if (stat.size > 0 && stat.mtime > time) {
+        latest = file;
+        time = stat.mtime;
+      }
+    }
+  } catch (_e) { return undefined; }
+  return latest;
+}
+
 export function recordResourceCacheHit(): void {
   sessionStats.hitCount++;
 }
