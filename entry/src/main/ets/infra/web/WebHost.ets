@@ -27,6 +27,7 @@ import { APP_STORAGE_SHOW_SIDEBAR, APP_STORAGE_FLOAT_OVERLAY_AUTO_BATTLE_PREVIEW
   APP_STORAGE_GAME_SIZE_COMPACT, APP_STORAGE_GAME_SIZE_EXPANDED, APP_STORAGE_GAME_SIZE_TRIFOLD,
   APP_STORAGE_INJECT_TOUCH_WHEEL_SENSITIVITY } from "../../ability/Entry";
 import { TOUCH_WHEEL_SENSITIVITY_DEFAULT_PERCENT } from "./input/touchWheelSensitivity";
+import { BLOCK_WEB_SHORTCUTS, BLOCK_WEB_SHORTCUTS_DEFAULT } from './input/webShortcuts';
 import { subscribeAlert, SortieStartTaihaAlert } from "../../features/alerts";
 import { APP_STORAGE_RESOURCE_CACHE_AUDIO, APP_STORAGE_RESOURCE_CACHE_ENABLED } from "../../features/resourceCache";
 import { APP_STORAGE_SHIP_MODS_ENABLED } from '../../features/shipMods/model';
@@ -111,6 +112,7 @@ export default struct WebHost {
   /** Mirrors alerts.advanceGuard.enabled; controls AdvanceDetect JS injection. */
   @StorageProp(APP_STORAGE_ADVANCE_GUARD_ENABLED) private advanceGuardEnabled: boolean = true;
   @StorageProp(APP_STORAGE_INJECT_FPS) private injectFpsEnabled: boolean = false;
+  @StorageProp(BLOCK_WEB_SHORTCUTS) private blockWebShortcuts: boolean = BLOCK_WEB_SHORTCUTS_DEFAULT;
   @StorageProp(APP_STORAGE_INJECT_TOUCH_PATCH) private injectTouchPatch: boolean = false;
   @StorageProp(APP_STORAGE_INJECT_TOUCH_HOVER) private injectTouchHover: boolean = true;
   @StorageProp(APP_STORAGE_INJECT_TOUCH_WHEEL) private injectTouchWheel: boolean = true;
@@ -1110,6 +1112,7 @@ export default struct WebHost {
             GameWeb({
               src: this.HOME,
               controller: this.controller,
+              blockWebShortcuts: this.blockWebShortcuts,
               resourceCacheEnabled: this.resourceCacheEnabled,
               shipModsEnabled: this.shipModsEnabled,
               resourceCacheAudioEnabled: this.resourceCacheAudioEnabled,

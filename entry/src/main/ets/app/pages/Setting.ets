@@ -3,6 +3,7 @@ import promptAction from '@ohos.promptAction';
 import { webview } from '@kit.ArkWeb';
 import { kvGetString, kvSet, kvGetBool, kvGetNumber, kvDelete } from '../../infra/storage/kv';
 import { HOME_URL, USER_AGENT } from '../../infra/web/config';
+import { BLOCK_WEB_SHORTCUTS, BLOCK_WEB_SHORTCUTS_DEFAULT } from '../../infra/web/input/webShortcuts';
 import { APP_STORAGE_SHOW_SIDEBAR, APP_STORAGE_SIDEBAR_SHOW_AVATAR, APP_STORAGE_FLOAT_OVERLAY_AUTO_BATTLE_PREVIEW, APP_STORAGE_YASEN_DETECT_ENABLED, APP_STORAGE_ADVANCE_GUARD_ENABLED, APP_STORAGE_REPAIR_ALERT_ENABLED, APP_STORAGE_INJECT_FPS, APP_STORAGE_INJECT_TOUCH_PATCH, APP_STORAGE_INJECT_TOUCH_HOVER, APP_STORAGE_INJECT_TOUCH_WHEEL, APP_STORAGE_INJECT_TOUCH_WHEEL_SENSITIVITY, APP_STORAGE_INJECT_TICKER_RAF, APP_STORAGE_INJECT_PIXI_PATCH, APP_STORAGE_PANEL_SHOW_KAISYUU, APP_STORAGE_PANEL_SHOW_PROFICIENCY, APP_STORAGE_GAME_SIZE_COMPACT, APP_STORAGE_GAME_SIZE_EXPANDED } from '../../ability/Entry';
 import { setAlertConfig } from '../../features/alerts';
 import type { AlertMode } from '../../features/alerts';
@@ -64,6 +65,7 @@ struct Setting {
   // ── UI preferences ─────────────────────────────────────────────
   /** Two-way binding to AppStorage; writing this immediately updates WebHost. */
   @StorageLink(APP_STORAGE_SHOW_SIDEBAR) private showSidebar: boolean = true;
+  @StorageLink(BLOCK_WEB_SHORTCUTS) private blockWebShortcuts: boolean = BLOCK_WEB_SHORTCUTS_DEFAULT;
   /** Two-way binding to AppStorage; writing this immediately updates sidebar badges. */
   @StorageLink(APP_STORAGE_SIDEBAR_SHOW_AVATAR) private sidebarShowAvatar: boolean = true;
   @StorageLink(APP_STORAGE_FLOAT_OVERLAY_AUTO_BATTLE_PREVIEW) private autoBattlePreviewFloatOverlay: boolean = true;
@@ -1105,6 +1107,18 @@ struct Setting {
           this.SectionHeader('界面')
 
           Column({ space: 8 }) {
+            this.ToggleRow(
+              '屏蔽网页快捷键',
+              '拦截 F5、Ctrl+R、鼠标前进和后退侧键等，防止误刷新、跳转或缩放。仍可用游戏工具栏刷新。',
+              this.blockWebShortcuts,
+              (v: boolean) => {
+                this.blockWebShortcuts = v;
+                void kvSet(BLOCK_WEB_SHORTCUTS, v).catch(() => {
+                  promptAction.showToast({ message: '快捷键设置仅本次生效，未能保存' });
+                });
+              }
+            )
+
             this.ToggleRow(
               '舰队状态侧边栏',
               '横屏时在游戏右侧显示舰队 HP / 损管 / 补给状态',

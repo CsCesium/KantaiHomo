@@ -29,6 +29,7 @@ import { shipGraphFilename } from '../features/state/type';
 import { initBattlePredictionService, gameStateAdapter } from '../features/simulator';
 import { initAppVolumeMuteStorage } from '../infra/audio/appVolume';
 import { GAME_SIZE_DEFAULT_PERCENT, normalizeGameSizePercent } from '../infra/web/layout/gameSize';
+import { BLOCK_WEB_SHORTCUTS, BLOCK_WEB_SHORTCUTS_DEFAULT } from '../infra/web/input/webShortcuts';
 import {
   TOUCH_WHEEL_SENSITIVITY_DEFAULT_PERCENT,
   normalizeTouchWheelSensitivityPercent
@@ -141,6 +142,11 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate(APP_STORAGE_ADVANCE_GUARD_ENABLED, true);
     void kvGetBool(APP_STORAGE_ADVANCE_GUARD_ENABLED, true).then((v: boolean) => {
       AppStorage.set(APP_STORAGE_ADVANCE_GUARD_ENABLED, v);
+    });
+
+    AppStorage.setOrCreate(BLOCK_WEB_SHORTCUTS, BLOCK_WEB_SHORTCUTS_DEFAULT);
+    void kvGetBool(BLOCK_WEB_SHORTCUTS, BLOCK_WEB_SHORTCUTS_DEFAULT).then((v: boolean) => {
+      AppStorage.set(BLOCK_WEB_SHORTCUTS, v);
     });
 
     // Optional injection features. Touch hover is enabled by default because it

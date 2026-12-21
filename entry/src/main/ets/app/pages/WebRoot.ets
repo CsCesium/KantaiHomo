@@ -2,6 +2,7 @@
 import router from '@ohos.router';
 import WebHost from '../../infra/web/WebHost';
 import { isLauncherSwipeBlocked } from '../../infra/web/launcherSwipeGuard';
+import { consumeWebMouseBack } from '../../infra/web/input/webShortcuts';
 import { notifyWebHostPageVisible } from '../../infra/web/pageVisibility';
 
 @Entry
@@ -12,7 +13,7 @@ struct WebRoot {
   }
 
   onBackPress(): boolean {
-    if (isLauncherSwipeBlocked()) {
+    if (consumeWebMouseBack() || isLauncherSwipeBlocked()) {
       return true;
     }
     router.pushUrl({
