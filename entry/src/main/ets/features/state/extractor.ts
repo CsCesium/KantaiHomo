@@ -195,6 +195,7 @@ export function extractAndUpdateState(
       updateSlotItemIndex(slotItemsRaw.map(r => ({
         uid: r.api_id,
         masterId: r.api_slotitem_id,
+        locked: r.api_locked === undefined ? undefined : r.api_locked === 1,
         level: r.api_level ?? 0,
         alv: r.api_alv ?? 0,
       })));

@@ -33,6 +33,7 @@ import type {
   SortieRecordRepository,
   SortieRecordRow,
   SortieReturn,
+  SortieCharge,
   ShipGraphRow,
   ShipGraphRepository,
 } from '../types';
@@ -315,6 +316,10 @@ export class BattleRecordRepositoryImpl implements BattleRecordRepository {
 // ==================== Sortie Record ====================
 
 export class SortieRecordRepositoryImpl implements SortieRecordRepository {
+  async recordCharges(charges: SortieCharge[]): Promise<void> {
+    await SortieDao.recordCharges(charges);
+  }
+
   async recordReturn(row: SortieReturn): Promise<void> {
     await SortieDao.recordReturn(row);
   }

@@ -35,7 +35,7 @@ export interface EquipLevelRow {
   holders: EquipHolder[];
 }
 
-function indexOwners(state: Readonly<GameState>): Map<number, EquipOwner> {
+export function indexOwners(state: Readonly<GameState>): Map<number, EquipOwner> {
   const owners = new Map<number, EquipOwner>();
   for (const base of state.lbases) {
     const owner: EquipOwner = {

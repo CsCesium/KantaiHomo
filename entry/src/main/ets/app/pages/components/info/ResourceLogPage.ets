@@ -138,21 +138,26 @@ export default struct ResourceLogPage {
   @Builder private StockTable(entry: ResourceEntry): void {
     Column({ space: 8 }) {
       Row() {
-        Text('库存').fontSize(12).fontColor(MUTED).layoutWeight(1.2)
+        Text('库存').fontSize(12).fontColor(MUTED).layoutWeight(1.3)
         Text('出击前').fontSize(12).fontColor(MUTED).layoutWeight(1).textAlign(TextAlign.End)
         Text('返港时').fontSize(12).fontColor(MUTED).layoutWeight(1).textAlign(TextAlign.End)
+        Text('后续支出').fontSize(12).fontColor(MUTED).layoutWeight(1).textAlign(TextAlign.End)
         Text('净变化').fontSize(12).fontColor(MUTED).layoutWeight(1).textAlign(TextAlign.End)
       }.width('100%')
       ForEach(entry.changes, (item: InventoryChange) => {
         Row() {
-          Text(item.name).fontSize(13).fontColor('#DCE5EF').layoutWeight(1.2)
+          Text(item.name).fontSize(13).fontColor('#DCE5EF').layoutWeight(1.3)
           Text(item.before).fontSize(13).fontColor(MUTED).layoutWeight(1).textAlign(TextAlign.End)
           Text(item.after).fontSize(13).fontColor('#FFFFFF').layoutWeight(1).textAlign(TextAlign.End)
+          Text(item.cost ? String(item.cost) : '—').fontSize(13).fontColor(MUTED).layoutWeight(1).textAlign(TextAlign.End)
           Text(signed(item.delta)).fontSize(13).fontColor(changeColor(item.delta))
             .layoutWeight(1).textAlign(TextAlign.End)
         }.width('100%')
       }, (item: InventoryChange) => item.name)
       Text('返港 ' + formatMmDdHhMm(entry.sortie.endedAt)).fontSize(12).fontColor(MUTED).width('100%')
+      ForEach(entry.charges, (line: string) => {
+        Text(line).fontSize(13).lineHeight(18).fontColor('#DCE5EF').width('100%')
+      }, (line: string) => line)
     }.width('100%').padding({ top: 10 }).borderWidth({ top: 1 }).borderColor('#283142')
   }
 
@@ -173,7 +178,7 @@ export default struct ResourceLogPage {
         Text('弹药 ' + (entry.sortie.ammoUsed ?? '—')).fontSize(15).fontColor('#FFFFFF').layoutWeight(1)
       }.width('100%')
       Row({ space: 12 }) {
-        Text('库存变化').fontSize(13).fontColor(MUTED)
+        Text('合计收支').fontSize(13).fontColor(MUTED)
         Text(entry.summary).fontSize(13).fontColor('#CBD7E7').layoutWeight(1)
       }.width('100%')
       if (this.expanded === entry.sortie.id) {
@@ -184,7 +189,7 @@ export default struct ResourceLogPage {
   }
 
   @Builder private Sorties(): void {
-    Text('舰载消耗按出击舰队返港时的油弹差额计算。库存对比出击前与返港时的数量，不含之后的补给和维修。')
+    Text('合计收支包含出击期间的库存变化及返港后的修理、舰队补给和陆航补给。舰载油弹差额单独展示，补给时只扣一次。')
       .fontSize(12).fontColor(MUTED).lineHeight(18).width('100%')
     if (this.rows.length === 0) {
       Text('没有符合条件的出击记录。启用资源日志后，完成一次出击并返港即可查看。')
@@ -192,7 +197,7 @@ export default struct ResourceLogPage {
     }
     ForEach(this.rows, (entry: ResourceEntry) => {
       this.SortieCard(entry)
-    }, (entry: ResourceEntry) => entry.sortie.id)
+    }, (entry: ResourceEntry) => entry.sortie.id + entry.charges.join('|'))
     if (this.page > 0 || this.more) {
       Row({ space: 16 }) {
         Button('上一页').height(32).fontSize(13).backgroundColor('#24485C')

@@ -36,6 +36,73 @@ const goal = extra => ({ key: 'battle', event: 'battle', required: 2, ...extra }
 const context = (extra = {}) => ({ fleet: () => [], shipType: id => id, enemyType: id => id,
   equip: id => ({ id, type: 6 }), sortieDeckId: 1, ...extra });
 
+const { satisfiesWorkshop } = load('workshop');
+function workshopStock() {
+  return {ships:new Map(),lbases:[],shipMasterNames:new Map(),slotItemIndex:new Map(),slotItemLocks:new Map(),
+    slotItemNames:new Map([[19,'九六式艦戦'],[20,'零式艦戦21型']]),
+    slotItemEquipTypes:new Map([[19,6],[20,6],[40,21],[50,12],[51,13]])};
+}
+function addGear(s,mid,count,locked=false) {
+  for(let i=0;i<count;i++) {
+    const uid=s.slotItemIndex.size+1;
+    s.slotItemIndex.set(uid,mid);
+    s.slotItemLocks.set(uid,locked);
+  }
+}
+
+test('workshop checks remaining unlocked spare copies for each exact model',()=>{
+  const s=workshopStock(), q={...quest(678),category:6};
+  const counter=new QuestCounter(definitions);
+  counter.sync([q],now);
+  const goals=counter.goals(q.questId);
+  const ready=()=>satisfiesWorkshop(q,goals,counter.progress(q.questId),s);
+  addGear(s,19,3);addGear(s,20,5);
+  assert.equal(ready(),true);
+  s.slotItemLocks.set(1,true);
+  assert.equal(ready(),false);
+  counter.setGoalCount(q.questId,goals[0].key,1);
+  assert.equal(ready(),true);
+  s.ships.set(7,{uid:7,slots:[4],exSlot:5});
+  assert.equal(ready(),false);
+  s.ships.get(7).slots=[];
+  assert.equal(ready(),false);
+  s.ships.clear();
+  s.lbases.push({areaId:1,baseId:2,squadrons:[{slotId:6,state:1}]});
+  assert.equal(ready(),false);
+  s.lbases=[];
+  assert.equal(ready(),true);
+  q.state=3;assert.equal(ready(),false);
+  q.state=2;q.category=2;assert.equal(ready(),false);
+});
+
+test('workshop matches alternative equipment classes and never counts unknown locks or one copy twice',()=>{
+  const s=workshopStock(),q={...quest(680),category:6};
+  const goals=definitions.find(d=>d.id===680).goals;
+  addGear(s,40,4);addGear(s,50,2);addGear(s,51,2);
+  assert.ok(satisfiesWorkshop(q,goals,null,s));
+  s.slotItemLocks.delete(8);
+  assert.equal(satisfiesWorkshop(q,goals,null,s),false);
+  const mixed=[{event:'destory_item',slotitemType2:[6],required:2},{event:'destory_item',slotitemId:[19],required:1}];
+  addGear(s,19,1);addGear(s,20,1);
+  assert.equal(satisfiesWorkshop(q,mixed,null,s),false);
+  addGear(s,20,1);
+  assert.equal(satisfiesWorkshop(q,mixed,null,s),true);
+});
+
+test('workshop recognizes named turn-in items without treating flagship loadout as spare stock',()=>{
+  const s=workshopStock(),q={...quest(999),category:6,detail:'旗艦に「九六式艦戦」を装備。「零式艦戦21型」×２を用意せよ！'};
+  addGear(s,20,1);
+  assert.equal(satisfiesWorkshop(q,[],null,s),false);
+  addGear(s,20,1);
+  assert.ok(satisfiesWorkshop(q,[],null,s));
+  q.detail='「零式艦戦21型×3」を準備せよ！';
+  assert.equal(satisfiesWorkshop(q,[],null,s),false);
+  q.detail='零式艦戦21型×2を準備せよ！';
+  assert.ok(satisfiesWorkshop(q,[],null,s));
+  q.detail='装備を開発せよ！';
+  assert.equal(satisfiesWorkshop(q,[],null,s),false);
+});
+
 test('formation checks flagship, ship type, count and unknown master data', () => {
   const fleet = [ship('川内', 3, 1), ship('吹雪', 2, 2), ship('白雪', 2, 3)];
   assert.ok(satisfiesQuestFormation(206, fleet, formations));

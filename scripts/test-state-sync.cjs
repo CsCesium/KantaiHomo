@@ -218,7 +218,7 @@ test('native backpressure preserves old packets and ACKs a new packet only after
   assert.ok(acknowledgments.includes('port'));
 });
 
-function ingester(worker) {
+function ingester(worker, overrides = {}) {
   const clock = timers();
   const dispatched = [];
   const parse = raw => { try { return JSON.parse(raw.replace(/^svdata=/, '')); } catch (_) { return null; } };
@@ -234,14 +234,47 @@ function ingester(worker) {
     '../../../../domain/models/api/response': { detectStateFields: () => ({}) },
     '../../../state': {}, '../../../../domain/service': {},
     '../../../quests/service': { trackQuestApi: async () => {} },
+    '../../../resources/charges': load('features/resources/charges.ts'),
     '../../../alerts/module/harborReminder': { harborFlagships: () => [],
       getHarborReminderService: () => ({ afterApi: dump => {
         reminders.push(dump.url); return new Promise(() => {});
       } }) },
     '../../../alerts/module/modernization': { publishModernizationAlert() {} },
+    ...overrides,
   };
   return { ...load('features/router/persist/ingest/webDump.ets', adapters, clock), clock, dispatched, reminders };
 }
+
+test('only successful repair and supply operations consume the pre-update balance and publish stock once', async () => {
+  const charges = [], history = [];
+  const state = { materials:{fuel:500,ammo:450,steel:300,bauxite:150,instantRepair:5},
+    ships:new Map([[17,{uid:17,hpMax:45,ndockFuel:7,ndockSteel:13,fuel:25,ammo:20,onslot:[9]}]]) };
+  const common = load('features/utils/common.ts',{'../../domain/models':load('domain/models/api/response.ts')});
+  const {ingestDump}=ingester(null,{
+    '../../../utils/common':common,
+    '../../../state':{getGameState:()=>({getState:()=>state}), getMaterials:()=>state.materials,
+      patchMaterials:update=>{state.materials={...state.materials,...update,capturedAt:Date.now()};},
+      patchShipsHp:updates=>Object.assign(state.ships.get(updates[0].uid),updates[0])},
+    '../../../parsers/pipeline':{parseDump:()=>({preEvents:[],mainEvents:[]})},
+  });
+  const deps={repos:{sortie:{recordCharges:async rows=>charges.push(...rows)},
+    material:{appendIfChanged:async row=>history.push(row)}}};
+  const send=(name,params,data,result=1)=>ingestDump(JSON.parse(packet(name,{requestBody:params,
+    responseText:'svdata='+JSON.stringify({api_result:result,api_data:data})})),deps);
+  const dock='api_ship_id=17&api_ndock_id=2&api_highspeed=1';
+  await send('api_req_nyukyo/start',dock,null,0);
+  assert.equal(charges.length,0);
+  await send('api_req_nyukyo/start',dock,null);
+  assert.equal(state.ships.get(17).hpNow,45);
+  assert.deepEqual([history[0].fuel,history[0].steel,history[0].instantRepair],[493,287,4]);
+  await send('api_req_air_corps/supply','api_area_id=6&api_base_id=2',{api_after_fuel:489,api_after_bauxite:141});
+  await send('api_req_hokyu/charge','api_id_items=17',{api_material:[474,430,287,136],
+    api_ship:[{api_id:17,api_fuel:40,api_bull:40,api_onslot:[10]}]});
+  assert.deepEqual(charges.map(r=>[r.target,r.fuel,r.ammo,r.bauxite]),[
+    ['repair:17',7,0,0],['base:6:2',4,0,9],['fuel:17',15,0,0],['ammo:17',0,20,0],['plane:17',0,0,5],
+  ]);
+  assert.equal(history.length,2); // Dedicated charge handler owns its history write.
+});
 
 test('a stalled calendar call does not block port, battle or next-node state processing', async () => {
   const { ingestDump, dispatched, reminders } = ingester();

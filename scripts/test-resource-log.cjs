@@ -25,7 +25,8 @@ const stock = {fuel:500, ammo:600, steel:700, bauxite:800, instantBuild:10, inst
 async function database(t) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
-  const db = { executeSql: async (query, args=[]) => sql.prepare(query).run(...args) };
+  const db = { executeSql: async (query, args=[]) => sql.prepare(query).run(...args),
+    querySql: async (query, args=[]) => sql.prepare(query).all(...args) };
   const store = {
     withTransaction: fn => fn(db), query: async (query, args) => sql.prepare(query).all(...args),
     int: (row,key) => row[key], str: (row,key) => row[key], readRows: (rows,fn) => rows.map(fn),
@@ -37,6 +38,7 @@ async function database(t) {
   await db.executeSql(`INSERT INTO sortie_records(id,mapAreaId,mapInfoNo,deckId,fleetSnapshotJson,startedAt,createdAt)
     VALUES('legacy',1,1,1,'{}',1,1)`);
   await migrate('015_sortie_resources');
+  await migrate('016_sortie_expenses');
   return {
     sql,
     sortie: load('infra/storage/dao/sortie', {'../db':store}),
@@ -101,6 +103,110 @@ test('incomplete snapshots cannot forge costs, and unrelated returns do not sett
   assert.equal(log.sortieReturn(ctx,port).fuelUsed,0);
   assert.equal(log.resourceEntry({stockBeforeJson:'bad',stockAfterJson:'[]'}).changes[0].delta,null);
   assert.equal(log.resourceEntry({stockBeforeJson:'[0]',stockAfterJson:JSON.stringify(log.inventory(stock))}).summary,'快照不完整');
+});
+
+const { planCharges } = load('features/resources/charges');
+const form = params => ({ getInt: (key, fallback) => params[key] ?? fallback });
+async function returnedFleet(repo, id, uid, startedAt, area, baseId) {
+  const ship = {uid,fuel:40,ammo:35,hpNow:45,hpMax:45,onslot:[12,0]};
+  const ctx = {resourceMemberId:101,sortieId:id,startTime:startedAt,combinedType:0,
+    fleetSnapshot:{ships:[ship]},mapAreaId:area,resourceBaseIds:[baseId]};
+  const port = {admiral:{memberId:101},updatedAt:startedAt+5,materials:{...stock,steel:704},
+    ships:[{...ship,fuel:30,ammo:20,hpNow:26,onslot:[10,0],ndockFuel:7,ndockSteel:11}]};
+  const row = models.sortieRecordToRow({id,mapAreaId:area,mapInfoNo:2,deckId:1,combinedType:0,
+    fleetSnapshot:ctx.fleetSnapshot,route:[1],result:'ongoing',bossReached:false,bossKilled:false,
+    fuelUsed:0,ammoUsed:0,startedAt});
+  await repo.insert({...row,stockBeforeJson:JSON.stringify(log.inventory(stock))});
+  const result = log.sortieReturn(ctx,port);
+  await repo.recordReturn(result);
+  return { result, state:{materials:port.materials,ships:new Map([[uid,port.ships[0]]]),Ndocks:[]} };
+}
+
+test('repair, delayed bucket, partial charges and land base supplies settle only actual costs once',async t=>{
+  const {sortie} = await database(t);
+  const {state,result} = await returnedFleet(sortie,'a',11,100,6,1);
+  const apply = async (endpoint,params,data={})=>{
+    const plan = planCharges('/api_req_'+endpoint,form(params),data,state);
+    await sortie.recordCharges(plan.charges);
+    Object.assign(state.materials,plan.stock);
+    return plan;
+  };
+  await apply('nyukyo/start',{api_ship_id:11,api_ndock_id:3});
+  assert.equal(state.materials.fuel,493);
+  assert.equal(state.materials.steel,693);
+  state.Ndocks=[{dockId:3,shipUid:11}];
+  const bucket=await apply('nyukyo/speedchange',{api_ndock_id:3});
+  assert.equal(bucket.healedUid,11);
+  assert.equal(state.materials.instantRepair,19);
+  await apply('hokyu/charge',{}, {api_ship:[{api_id:11,api_fuel:40,api_bull:20,api_onslot:[12,0]}],
+    api_material:[483,600,693,790]});
+  state.materials.fuel=483;
+  state.materials.bauxite=790;
+  Object.assign(state.ships.get(11),{fuel:40,onslot:[12,0]});
+  await apply('hokyu/charge',{}, {api_ship:[{api_id:11,api_fuel:40,api_bull:35,api_onslot:[12,0]}],
+    api_material:[483,585,693,790]});
+  await apply('air_corps/supply',{api_area_id:6,api_base_id:1},{api_after_fuel:477,api_after_bauxite:780});
+  assert.equal(state.materials.fuel,477);
+  assert.equal(state.materials.bauxite,780);
+  await sortie.recordReturn(result);
+  await apply('nyukyo/start',{api_ship_id:11,api_highspeed:1,api_ndock_id:2});
+  await apply('air_corps/supply',{api_area_id:6,api_base_id:1},{api_after_fuel:400,api_after_bauxite:700});
+  const [row]=await sortie.listResourceLog(0,'',10,0);
+  const entry=log.resourceEntry(row);
+  assert.equal(row.fuelUsed,10);
+  assert.equal(row.ammoUsed,15);
+  assert.deepEqual(entry.changes.map(c=>c.cost),[23,15,11,20,0,1,0,0]);
+  assert.deepEqual(entry.changes.map(c=>c.delta),[-23,-15,-7,-20,0,-1,0,0]);
+  assert.equal(entry.charges.length,3);
+});
+
+test('split a mixed supply by ship and distinguish equal base IDs in different map areas',async t=>{
+  const {sortie}=await database(t);
+  const a=await returnedFleet(sortie,'a',11,100,6,1);
+  const b=await returnedFleet(sortie,'b',22,200,7,1);
+  const state=a.state;
+  state.ships.set(22,b.state.ships.get(22));
+  state.ships.set(33,{uid:33,fuel:5,ammo:5,onslot:[]});
+  const supply=planCharges('/api_req_hokyu/charge', form({}),{api_material:[475,565,704,780],api_ship:[
+    {api_id:11,api_fuel:40,api_bull:35,api_onslot:[12,0]},
+    {api_id:22,api_fuel:40,api_bull:35,api_onslot:[12,0]},
+    {api_id:33,api_fuel:10,api_bull:10,api_onslot:[]},
+  ]},state);
+  await sortie.recordCharges(supply.charges);
+  const air=planCharges('/api_req_air_corps/supply',form({api_area_id:7,api_base_id:1}),
+    {api_after_fuel:497,api_after_bauxite:795},state);
+  await sortie.recordCharges(air.charges);
+  const repair=planCharges('/api_req_nyukyo/start',form({api_ship_id:11,api_highspeed:1,api_ndock_id:3}),
+    {api_material:[493,600,693,800,10,19,30,40]},state);
+  assert.deepEqual(repair.stock,{});
+  await sortie.recordCharges(repair.charges);
+  const rows=await sortie.listResourceLog(0,'',10,0);
+  assert.deepEqual(rows.map(r=>log.resourceEntry(r).changes.map(c=>c.cost)),
+    [[13,15,0,15,0,0,0,0],[17,15,11,10,0,1,0,0]]);
+});
+
+test('a subsequent sortie supersedes earlier outstanding ship links, and a reused dock cannot leak a bucket',async t=>{
+  const {sortie}=await database(t);
+  await returnedFleet(sortie,'a',11,100,6,1);
+  const {state}=await returnedFleet(sortie,'b',11,200,6,1);
+  const start=uid=>planCharges('/api_req_nyukyo/start',form({api_ship_id:uid,api_ndock_id:1}),{},state);
+  await sortie.recordCharges(start(11).charges);
+  await sortie.recordCharges(start(99).charges);
+  await sortie.recordCharges(planCharges('/api_req_nyukyo/speedchange',form({api_ndock_id:1}),{},state).charges);
+  const rows=await sortie.listResourceLog(0,'',10,0);
+  assert.deepEqual(rows.map(r=>log.resourceEntry(r).changes.map(c=>c.cost)),
+    [[7,0,11,0,0,0,0,0],[0,0,0,0,0,0,0,0]]);
+});
+
+test('practice invalidates outstanding resupply for the participating fleet only',async t=>{
+  const {sortie}=await database(t);
+  const {state}=await returnedFleet(sortie,'a',11,100,6,1);
+  await returnedFleet(sortie,'b',22,200,7,1);
+  state.decks=[{deckId:2,shipUids:[11]}];
+  await sortie.recordCharges(planCharges('/api_req_practice/battle',form({api_deck_id:2}),{},state).charges);
+  await sortie.recordCharges([11,22].map(uid=>({target:'fuel:'+uid,kind:'fleet',fuel:7,ammo:0,steel:0,bauxite:0,buckets:0})));
+  const rows=await sortie.listResourceLog(0,'',10,0);
+  assert.deepEqual(rows.map(r=>log.resourceEntry(r).changes[0].cost),[7,0]);
 });
 
 test('chart SQL includes baseline, last value per bucket and timestamp tie-break, excluding future data',async t=>{

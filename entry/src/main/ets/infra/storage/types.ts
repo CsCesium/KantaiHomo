@@ -513,7 +513,24 @@ export interface SortieRecordRow {
   createdAt: number;
 }
 
+export interface SortieExpense {
+  kind: 'repair' | 'fleet' | 'base';
+  fuel: number;
+  ammo: number;
+  steel: number;
+  bauxite: number;
+  buckets: number;
+}
+
+export interface SortieCharge extends SortieExpense {
+  target: string;
+  keep?: boolean;
+  dock?: number;
+}
+
 export interface SortieReturn {
+  targets?: string[];
+  retire?: string[];
   id: string;
   endedAt: number;
   stockAfterJson: string;
@@ -522,6 +539,7 @@ export interface SortieReturn {
 }
 
 export interface SortieResourceRow extends SortieReturn {
+  expenses?: SortieExpense[];
   startedAt: number;
   mapAreaId: number;
   mapInfoNo: number;
@@ -531,6 +549,7 @@ export interface SortieResourceRow extends SortieReturn {
 }
 
 export interface SortieRecordRepository {
+  recordCharges(charges: SortieCharge[]): Promise<void>;
   recordReturn(row: SortieReturn): Promise<void>;
   insert(row: SortieRecordRow): Promise<void>;
   update(row: SortieRecordRow): Promise<void>;

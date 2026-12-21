@@ -142,6 +142,28 @@ test('pagination counts models and live updates keep the expanded second batch',
   assert.equal(page.expandedMasterId, 759);
 });
 
+test('equipment locks, development, disposal and refits refresh the spare inventory immediately', async () => {
+  state.clearGameState();
+  let handler;
+  const { patchEquipment }=compile(read('features/router/handlers/slotitem.ts'), {
+    '../../state':state,'../../../domain/models':{},
+    '../persist/registry':{registerHandler:(_,h)=>{handler=h;}},
+  });
+  await handler.handle({type:'SLOTITEMS_UPDATE',payload:[{uid:1,masterId:19,locked:true}]},{});
+  const s=raw.getState();
+  assert.equal(s.slotItemLocks.get(1),true);
+  patchEquipment('/api_req_kaisou/lock',{api_locked:0},1,'');
+  assert.equal(s.slotItemLocks.get(1),false);
+  patchEquipment('/api_req_kousyou/createitem',{api_get_items:[{api_id:2,api_slotitem_id:20}]},0,'');
+  assert.equal(s.slotItemLocks.get(2),false);
+  patchEquipment('/api_req_kousyou/remodel_slot',{api_use_slot_id:[2],api_after_slot:{api_id:1,api_slotitem_id:19,api_level:1}},0,'');
+  assert.equal(s.slotItemIndex.has(2),false);
+  assert.equal(s.slotItemLocks.get(1),false);
+  patchEquipment('/api_req_kousyou/destroyitem2',{},0,'1');
+  assert.equal(s.slotItemIndex.size,0);
+  assert.equal(s.slotItemLocks.size,0);
+});
+
 test('partial updates preserve copies and full inventory events remove discarded copies', async t => {
   const page = openPage(t);
   state.updateSlotItemIndex([{ uid: 101, masterId: 12, level: 5 }]);

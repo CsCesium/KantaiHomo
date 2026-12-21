@@ -11,6 +11,8 @@ import { getGameState, updateQuests } from '../state';
 import { parseSvdata } from '../utils/common';
 import { QuestCounter } from './counter';
 import { satisfiesQuestFormation } from './formation';
+import { satisfiesWorkshop } from './workshop';
+import type { QuestSnapshot } from '../state/type';
 import { extractQuestEvents, QuestApiData, QuestEventContext, QuestBattleContext } from './events';
 import { QuestShipCatalog, QuestShipMaster } from './shipMetadata';
 import type { QuestFleetShip, QuestFormationDefinition, QuestGoalFile, QuestGoalProgress, QuestProgressView } from './types';
@@ -121,6 +123,10 @@ function fleet(deckId: number): QuestFleetShip[] {
 }
 export function firstFleetSatisfiesQuest(id: number): boolean {
   return satisfiesQuestFormation(id, fleet(1), formations);
+}
+export function inventorySatisfiesQuest(quest: QuestSnapshot): boolean {
+  if (quest.category !== 6 || quest.state !== 2 || !counter) return false;
+  return satisfiesWorkshop(quest, counter.goals(quest.questId), questProgress(quest.questId), getGameState().getState());
 }
 
 export function syncQuestPage(page: QuestListPage): Promise<void> {

@@ -1,6 +1,6 @@
 import { QuestSnapshot, subscribeGameState } from '../../../../../features/state';
 import { normalizeQuestText } from '../../../../../domain/models/normalizer/quest';
-import { firstFleetSatisfiesQuest, initializeQuestTracking, questProgress, setQuestGoalCount,
+import { firstFleetSatisfiesQuest, initializeQuestTracking, inventorySatisfiesQuest, questProgress, setQuestGoalCount,
   subscribeQuestTracking } from '../../../../../features/quests/service';
 import { QuestGoalProgress, QuestProgressView } from '../../../../../features/quests/types';
 import {
@@ -27,6 +27,7 @@ export default struct QuestPanel {
   @Local detailVisible: boolean = false;
   @Local detailQuest: QuestSnapshot | null = null;
   @Local detailProgress: QuestProgressView | null = null;
+  @Local detailReady: boolean = false;
   @Local editing: QuestGoalProgress | null = null;
   @Local draft: string = '';
   @Local saveMessage: string = '';
@@ -37,11 +38,17 @@ export default struct QuestPanel {
 
   aboutToAppear(): void {
     this.unsubscribeState = subscribeGameState((changeType) => {
-      if (changeType === 'ships' || changeType === 'decks' || changeType === 'all') this.revision++;
+      if (changeType === 'ships' || changeType === 'decks' || changeType === 'lbas' || changeType === 'all') {
+        this.revision++;
+        if (this.detailVisible && this.detailQuest) this.detailReady = this.ready(this.detailQuest);
+      }
     });
     this.unsubscribeTracking = subscribeQuestTracking(() => {
       this.revision++;
-      if (this.detailVisible && this.detailQuest) this.detailProgress = questProgress(this.detailQuest.questId);
+      if (this.detailVisible && this.detailQuest) {
+        this.detailProgress = questProgress(this.detailQuest.questId);
+        this.detailReady = this.ready(this.detailQuest);
+      }
     });
     void initializeQuestTracking().catch((error: Error) => { console.warn('[QuestPanel]', String(error)); });
     this.resetTimer = setInterval(() => {
@@ -57,8 +64,9 @@ export default struct QuestPanel {
     this.resetTimer = -1;
   }
 
-  private formationReady(quest: QuestSnapshot): boolean {
-    return quest.state === QUEST_STATE_ACTIVE && firstFleetSatisfiesQuest(quest.questId);
+  private ready(quest: QuestSnapshot): boolean {
+    return quest.state === QUEST_STATE_ACTIVE && (quest.category === 6 ?
+      inventorySatisfiesQuest(quest) : firstFleetSatisfiesQuest(quest.questId));
   }
 
   private progressLabel(quest: QuestSnapshot): string {
@@ -110,6 +118,7 @@ export default struct QuestPanel {
     this.editing = null;
     this.saveMessage = '';
     this.detailProgress = questProgress(quest.questId);
+    this.detailReady = this.ready(quest);
     this.detailQuest = quest;
     this.detailVisible = true;
   }
@@ -138,14 +147,20 @@ export default struct QuestPanel {
   @Builder private CountEditor(goal: QuestGoalProgress): void {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
-        Button('−').width(36).height(36).fontSize(20).backgroundColor(PanelColors.bgInfoOn)
+        Button() {
+          Text('−').fontSize(20).fontColor(PanelColors.txtPrimary)
+        }.width(36).height(36).padding(0).backgroundColor(PanelColors.bgInfoOn)
+          .accessibilityText('减少计数')
           .onClick(() => { this.draft = String(Math.max(0, Number(this.draft) - 1)); })
         TextInput({ text: this.draft, placeholder: '0' })
           .type(InputType.Number).textAlign(TextAlign.Center).fontColor(PanelColors.txtPrimary)
           .backgroundColor(PanelColors.bgInfoOn).height(36).layoutWeight(1)
           .onChange((value: string) => { this.draft = value; })
           .onSubmit(() => { void this.saveGoal(); })
-        Button('+').width(36).height(36).fontSize(20).backgroundColor(PanelColors.bgInfoOn)
+        Button() {
+          Text('+').fontSize(20).fontColor(PanelColors.txtPrimary)
+        }.width(36).height(36).padding(0).backgroundColor(PanelColors.bgInfoOn)
+          .accessibilityText('增加计数')
           .onClick(() => { this.draft = String(Math.min(goal.required, Number(this.draft) + 1)); })
       }
       Row({ space: 6 }) {
@@ -168,7 +183,7 @@ export default struct QuestPanel {
 
   @Builder private QuestDetailContent(quest: QuestSnapshot, revision: number): void {
     Column({ space: 16 }) {
-      Text(`${this.formationReady(quest) ? '🆗 ' : ''}${normalizeQuestText(quest.title || '任务详情')}`)
+      Text(`${this.detailReady && quest.state === QUEST_STATE_ACTIVE ? '🆗 ' : ''}${normalizeQuestText(quest.title || '任务详情')}`)
         .fontSize(20)
         .fontWeight(FontWeight.Bold)
         .fontColor(PanelColors.txtPrimary)
@@ -250,8 +265,8 @@ export default struct QuestPanel {
               .width('100%')
           }
 
-          if (this.formationReady(quest)) {
-            Text('第一舰队满足编成要求（仅检查编成）')
+          if (this.detailReady && quest.state === QUEST_STATE_ACTIVE) {
+            Text(quest.category === 6 ? '未上锁的闲置装备足够（仅检查已识别的装备需求）' : '第一舰队满足编成要求（仅检查编成）')
               .fontSize(14)
               .fontColor(PanelColors.questSatisfied)
               .width('100%')
@@ -306,7 +321,7 @@ export default struct QuestPanel {
         .textAlign(TextAlign.Center)
 
       Row({ space: 3 }) {
-        if (this.formationReady(quest)) {
+        if (this.ready(quest)) {
           Text('🆗').fontSize(this.titleFontSize())
         }
         Text(normalizeQuestText(quest.title || '未命名任务'))

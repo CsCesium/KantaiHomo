@@ -138,6 +138,7 @@ class GameStateManager {
     slotItemNames: new Map(),
     useItemMasterNames: new Map(),
     slotItemIndex: new Map(),
+    slotItemLocks: new Map(),
     slotItemLevels: new Map(),
     slotItemAlvs: new Map(),
     shipGraphFilenames: new Map(),
@@ -1406,6 +1407,7 @@ class GameStateManager {
       slotItemNames: new Map(),
       useItemMasterNames: new Map(),
       slotItemIndex: new Map(),
+      slotItemLocks: new Map(),
       slotItemLevels: new Map(),
       slotItemAlvs: new Map(),
       shipGraphFilenames:new Map(),
@@ -1645,7 +1647,7 @@ class GameStateManager {
 
   /** 只有完整库存才移除已消失的装备，其他响应中的局部装备列表仅合并。 */
   updateSlotItemIndex(
-    items: ReadonlyArray<{ uid: number; masterId: number; level?: number; alv?: number }>,
+    items: ReadonlyArray<{ uid: number; masterId: number; level?: number; alv?: number; locked?: boolean }>,
     mode: 'merge' | 'replace' = 'merge'
   ): void {
     let changed = false;
@@ -1654,6 +1656,7 @@ class GameStateManager {
       this.state.slotItemIndex.forEach((_masterId, uid) => {
         if (owned.has(uid)) return;
         this.state.slotItemIndex.delete(uid);
+        this.state.slotItemLocks.delete(uid);
         this.state.slotItemLevels.delete(uid);
         this.state.slotItemAlvs.delete(uid);
         changed = true;
@@ -1662,6 +1665,13 @@ class GameStateManager {
     for (const item of items) {
       if (this.state.slotItemIndex.get(item.uid) !== item.masterId) {
         this.state.slotItemIndex.set(item.uid, item.masterId);
+        this.state.slotItemLocks.delete(item.uid);
+        changed = true;
+      }
+      if (mode === 'replace' && item.locked === undefined && this.state.slotItemLocks.delete(item.uid)) {
+        changed = true;
+      } else if (item.locked !== undefined && this.state.slotItemLocks.get(item.uid) !== item.locked) {
+        this.state.slotItemLocks.set(item.uid, item.locked);
         changed = true;
       }
       if (item.level !== undefined) {
@@ -1676,6 +1686,21 @@ class GameStateManager {
           changed = true;
         }
       }
+    }
+    if (changed) {
+      this.state.lastUpdatedAt = Date.now();
+      this.notifyListeners('ships');
+    }
+  }
+
+  removeSlotItems(uids: number[]): void {
+    let changed = false;
+    for (const uid of uids) {
+      if (!this.state.slotItemIndex.delete(uid)) continue;
+      this.state.slotItemLocks.delete(uid);
+      this.state.slotItemLevels.delete(uid);
+      this.state.slotItemAlvs.delete(uid);
+      changed = true;
     }
     if (changed) {
       this.state.lastUpdatedAt = Date.now();
@@ -2056,7 +2081,7 @@ export const getSlotItemMasterEquipType = (masterId: number): number => gameStat
 export const getSlotItemMasterIconType = (masterId: number): number => gameStateManager.getSlotItemMasterIconType(masterId);
 export const getSlotItemMasterName = (masterId: number): string => gameStateManager.getSlotItemMasterName(masterId);
 export const updateSlotItemIndex = (
-  items: ReadonlyArray<{ uid: number; masterId: number; level?: number; alv?: number }>,
+  items: ReadonlyArray<{ uid: number; masterId: number; level?: number; alv?: number; locked?: boolean }>,
   mode: 'merge' | 'replace' = 'merge'
 ) => gameStateManager.updateSlotItemIndex(items, mode);
 export const getSlotItemLevel = (uid: number): number => gameStateManager.getSlotItemLevel(uid);

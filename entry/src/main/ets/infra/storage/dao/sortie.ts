@@ -1,5 +1,5 @@
 import { str, int, withTransaction, query, readOne, readRows } from "../db";
-import { SortieRecordRow, SortieResourceRow, SortieReturn } from "../types";
+import { SortieCharge, SortieExpense, SortieRecordRow, SortieResourceRow, SortieReturn } from "../types";
 import { relationalStore } from "@kit.ArkData";
 
 const mapRow = (rs: relationalStore.ResultSet): SortieRecordRow => ({
@@ -55,12 +55,53 @@ export async function insert(row: SortieRecordRow): Promise<void> {
 
 export async function recordReturn(row: SortieReturn): Promise<void> {
   await withTransaction(async (db) => {
+    // Replaying the same port packet must never reopen a paid expense.
+    const pending = await db.querySql(`SELECT id FROM sortie_records WHERE id = ? AND stockBeforeJson IS NOT NULL
+      AND stockAfterJson IS NULL AND startedAt <= ?`, [row.id, row.endedAt]);
+    if (!readOne(pending, rs => str(rs, 'id'))) return;
     await db.executeSql(
       `UPDATE sortie_records SET endedAt = ?, stockAfterJson = ?, fuelUsed = ?, ammoUsed = ?, fleetMeasured = ?
-       WHERE id = ? AND stockBeforeJson IS NOT NULL AND stockAfterJson IS NULL AND startedAt <= ?`,
+       WHERE id = ?`,
       [row.endedAt, row.stockAfterJson, row.fuelUsed ?? 0, row.ammoUsed ?? 0,
-        row.fuelUsed !== null && row.ammoUsed !== null ? 1 : 0, row.id, row.endedAt]
+        row.fuelUsed !== null && row.ammoUsed !== null ? 1 : 0, row.id]
     );
+    if (row.retire?.length) {
+      await db.executeSql(`DELETE FROM sortie_targets WHERE target IN (${row.retire.map(() => '?').join(',')})`, row.retire);
+    }
+    if (row.targets?.length) {
+      const args: string[] = [];
+      for (const target of row.targets) args.push(target, row.id);
+      await db.executeSql(`INSERT OR REPLACE INTO sortie_targets(target, sortieId) VALUES
+        ${row.targets.map(() => '(?,?)').join(',')}`, args);
+    }
+  });
+}
+
+export async function recordCharges(charges: SortieCharge[]): Promise<void> {
+  if (!charges.length) return;
+  await withTransaction(async db => {
+    const closed = new Set<string>();
+    for (const charge of charges) {
+      if (closed.has(charge.target)) continue;
+      if (charge.fuel || charge.ammo || charge.steel || charge.bauxite || charge.buckets) {
+        await db.executeSql(`INSERT INTO sortie_expenses(sortieId, kind, fuel, ammo, steel, bauxite, buckets)
+          SELECT sortieId, ?, ?, ?, ?, ?, ? FROM sortie_targets WHERE target = ?`,
+          [charge.kind, charge.fuel, charge.ammo, charge.steel, charge.bauxite, charge.buckets, charge.target]);
+      }
+      if (charge.dock) {
+        const dock = 'dock:' + charge.dock;
+        await db.executeSql('DELETE FROM sortie_targets WHERE target = ?', [dock]);
+        if (!charge.buckets) {
+          await db.executeSql(`INSERT INTO sortie_targets(target, sortieId)
+            SELECT ?, sortieId FROM sortie_targets WHERE target = ?`, [dock, charge.target]);
+        }
+      }
+      if (!charge.keep) closed.add(charge.target);
+    }
+    if (closed.size) {
+      const targets = Array.from(closed);
+      await db.executeSql(`DELETE FROM sortie_targets WHERE target IN (${targets.map(() => '?').join(',')})`, targets);
+    }
   });
 }
 
@@ -73,7 +114,7 @@ export async function listResourceLog(since: number, map: string, limit: number,
        AND (? = '' OR mapAreaId || '-' || mapInfoNo = ?)
      ORDER BY startedAt DESC, id DESC LIMIT ? OFFSET ?`, [since, map, map, limit, offset]
   );
-  return readRows(rs, (row): SortieResourceRow => ({
+  const rows = readRows(rs, (row): SortieResourceRow => ({
     id: str(row, 'id') ?? '',
     mapAreaId: int(row, 'mapAreaId') ?? 0,
     mapInfoNo: int(row, 'mapInfoNo') ?? 0,
@@ -85,7 +126,20 @@ export async function listResourceLog(since: number, map: string, limit: number,
     stockAfterJson: str(row, 'stockAfterJson') ?? '',
     fuelUsed: int(row, 'fleetMeasured') ? int(row, 'fuelUsed') : null,
     ammoUsed: int(row, 'fleetMeasured') ? int(row, 'ammoUsed') : null,
+    expenses: [],
   }));
+  if (!rows.length) return rows;
+  const ids = rows.map(row => row.id);
+  const expenses = await query(`SELECT sortieId, kind, SUM(fuel) fuel, SUM(ammo) ammo, SUM(steel) steel,
+    SUM(bauxite) bauxite, SUM(buckets) buckets FROM sortie_expenses
+    WHERE sortieId IN (${ids.map(() => '?').join(',')}) GROUP BY sortieId, kind`, ids);
+  const byId = new Map(rows.map(row => [row.id, row]));
+  for (const expense of readRows(expenses, row => ({
+    id: str(row, 'sortieId') ?? '', kind: str(row, 'kind') as SortieExpense['kind'],
+    fuel: int(row, 'fuel') ?? 0, ammo: int(row, 'ammo') ?? 0, steel: int(row, 'steel') ?? 0,
+    bauxite: int(row, 'bauxite') ?? 0, buckets: int(row, 'buckets') ?? 0,
+  }))) byId.get(expense.id)?.expenses?.push(expense);
+  return rows;
 }
 
 export async function update(row: SortieRecordRow): Promise<void> {
@@ -140,6 +194,8 @@ export async function listRecent(limit: number): Promise<SortieRecordRow[]> {
 
 export async function remove(id: string): Promise<void> {
   await withTransaction(async (db) => {
+    await db.executeSql('DELETE FROM sortie_targets WHERE sortieId = ?', [id]);
+    await db.executeSql('DELETE FROM sortie_expenses WHERE sortieId = ?', [id]);
     await db.executeSql(`DELETE FROM sortie_records WHERE id = ?`, [id]);
   });
 }

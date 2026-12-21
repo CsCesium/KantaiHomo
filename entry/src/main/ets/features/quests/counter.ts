@@ -1,6 +1,6 @@
 import type { QuestListPage } from '../../domain/models/struct/quest';
 import type { QuestSnapshot } from '../state/type';
-import type { QuestCountEvent, QuestCountRecord, QuestGoalDefinition, QuestProgressView } from './types';
+import type { QuestCountEvent, QuestCountRecord, QuestGoal, QuestGoalDefinition, QuestProgressView } from './types';
 import { matchesQuestGoal } from './goalMatcher';
 
 const DAY = 86400000;
@@ -86,6 +86,7 @@ export class QuestCounter {
     this.expire(now);
   }
   serialize(): string { return JSON.stringify(Array.from(this.records.values())); }
+  goals(id: number): readonly QuestGoal[] { return this.definitions.get(id)?.goals ?? []; }
   quests(): QuestSnapshot[] { return Array.from(this.records.values()).map(record => record.quest); }
 
   expire(now: number): boolean {

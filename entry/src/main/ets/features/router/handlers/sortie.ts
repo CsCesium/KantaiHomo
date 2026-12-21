@@ -137,6 +137,8 @@ class SortieHandler implements Handler {
       actualFleetSnapshotEscort
     );
     context.resourceMemberId = memberId;
+    context.resourceBaseIds = getLbas().filter(base => base.areaId === mapAreaId &&
+      (base.actionKind === 1 || base.actionKind === 2)).map(base => base.baseId);
     // SORTIE_START may not otherwise mutate GameState. Notify sidebar subscribers
     // after the context is set so sortie-only display state updates immediately.
     clearBattleState();

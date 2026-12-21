@@ -258,6 +258,8 @@ export interface GameState {
   useItemMasterNames: Map<number, string>;
   /** 装备实例索引 (slotitem uid → masterId) */
   slotItemIndex: Map<number, number>;
+  /** 装备实例锁定状态。缺少记录时不作为可消耗库存。 */
+  slotItemLocks: Map<number, boolean>;
   /** 装备改修度 (slotitem uid → api_level, 0..10) */
   slotItemLevels: Map<number, number>;
   /** 装备熟练度 (slotitem uid → api_alv, 0..7) */

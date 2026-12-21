@@ -14,7 +14,7 @@ import '../../handlers/ranking';
 import '../../handlers/mapinfo';
 import '../../handlers/supply';
 import '../../handlers/lbas';
-import '../../handlers/slotitem';
+import { patchEquipment, EquipmentChange } from '../../handlers/slotitem';
 import '../../handlers/require_info';
 import '../../handlers/kousyou';
 import type { PersistDeps } from '../type';
@@ -27,8 +27,7 @@ import type { ApiMaterialItemRaw } from '../../../../domain/models/api/materials
 import {
   extractAndUpdateState,
   markShipsEscaped,
-  getNDocks,
-  getShip,
+  getGameState,
   getMaterials,
   patchMaterials,
   patchShipsHp,
@@ -42,6 +41,7 @@ import {
 } from '../../../state';
 import { getSortieContext } from '../../../../domain/service';
 import { trackQuestApi } from '../../../quests/service';
+import { ChargeResponse, planCharges } from '../../../resources/charges';
 import { getHarborReminderService, harborFlagships } from '../../../alerts/module/harborReminder';
 import { publishModernizationAlert } from '../../../alerts/module/modernization';
 import { parseFormBody } from '../../../utils/common';
@@ -154,12 +154,6 @@ function isSuccessfulApiResponse(responseText: string | null | undefined): boole
   return Number(result) === 1;
 }
 
-function responseHasMaterial(responseText: string | null | undefined): boolean {
-  const root = parseSvdata<ApiResponseProbe>(responseText);
-  const data = root?.api_data;
-  return data !== null && data !== undefined && Array.isArray(data.api_material);
-}
-
 function responseHasShipData(responseText: string | null | undefined): boolean {
   const root = parseSvdata<ApiResponseProbe>(responseText);
   const data = root?.api_data;
@@ -224,35 +218,17 @@ function patchPanelStateFromHenseiRequest(dump: ApiDump): void {
   patchDeckShip(deckId, shipIdx, shipUid);
 }
 
-function completeRepairForShip(shipUid: number, consumeBucket: boolean): void {
-  if (shipUid <= 0) return;
-  const ship = getShip(shipUid);
-  if (!ship || ship.hpMax <= 0) return;
-
-  patchShipsHp([{ uid: shipUid, hpNow: ship.hpMax, hpMax: ship.hpMax }]);
-  const materials = getMaterials();
-  if (consumeBucket && materials && materials.instantRepair > 0) {
-    patchMaterials({ instantRepair: materials.instantRepair - 1 });
-  }
-}
-
-function patchPanelStateFromNyukyoRequest(dump: ApiDump): void {
-  const url = dump.url ?? '';
-  if (!url.includes('/api_req_nyukyo/')) return;
-  if (!isSuccessfulApiResponse(dump.responseText)) return;
-
-  const params = parseFormBody(dump.requestBody);
-  const consumeBucket = !responseHasMaterial(dump.responseText);
-  if (url.includes('/api_req_nyukyo/start')) {
-    if (params.getInt('api_highspeed', 0) === 1) {
-      completeRepairForShip(params.getInt('api_ship_id', 0), consumeBucket);
-    }
-    return;
-  }
-  if (url.includes('/api_req_nyukyo/speedchange')) {
-    const dockId = params.getInt('api_ndock_id', 0);
-    const dock = getNDocks().find(item => item.dockId === dockId);
-    completeRepairForShip(dock?.shipUid ?? 0, consumeBucket);
+async function captureCharges(dump: ApiDump, deps: PersistDeps): Promise<void> {
+  try {
+    const state = getGameState().getState();
+    const data = parseSvdataAndUnwrap<ChargeResponse>(dump.responseText) ?? {};
+    const plan = planCharges(dump.url, parseFormBody(dump.requestBody), data, state);
+    if (Object.keys(plan.stock).length) patchMaterials(plan.stock);
+    const ship = plan.healedUid ? state.ships.get(plan.healedUid) : undefined;
+    if (ship && ship.hpMax > 0) patchShipsHp([{ uid: ship.uid, hpNow: ship.hpMax, hpMax: ship.hpMax }]);
+    if (plan.charges.length && deps.repos?.sortie) await deps.repos.sortie.recordCharges(plan.charges);
+  } catch (error) {
+    console.warn('[ingest] sortie expense tracking failed:', String(error));
   }
 }
 
@@ -345,6 +321,9 @@ async function ingestDumpCore(dump: ApiDump, deps: PersistDeps): Promise<void> {
   const isPort = dump.url?.includes('/api_port/port');
   const trackStock = !isPort && !isCharge && deps.repos?.material;
   const previousStock = trackStock ? getMaterials() : null;
+  if (isCharge || /\/api_req_(nyukyo\/(start|speedchange)|air_corps\/(supply|set_plane)|practice\/battle|mission\/start)([?#]|$)/.test(dump.url)) {
+    await captureCharges(dump, deps);
+  }
   if (!isCharge && !isPort) {
     try {
       const apiData: ApiStateFields | null = dump.url?.includes('/api_get_member/material') ?
@@ -362,8 +341,12 @@ async function ingestDumpCore(dump: ApiDump, deps: PersistDeps): Promise<void> {
     }
   }
   patchPanelStateFromHenseiRequest(dump);
-  patchPanelStateFromNyukyoRequest(dump);
   patchPanelStateFromKaisouRequest(dump);
+  if (/\/api_req_(kaisou\/lock|kousyou\/(destroyitem2|createitem|remodel_slot))([?#]|$)/.test(dump.url)) {
+    const params = parseFormBody(dump.requestBody);
+    const data = parseSvdataAndUnwrap<EquipmentChange>(dump.responseText) ?? {};
+    patchEquipment(dump.url, data, params.getInt('api_slotitem_id', 0), params.getString('api_slotitem_ids'));
+  }
 
   // Some material responses have no parser events. Record their merged state before the early return below.
   if (trackStock) {
