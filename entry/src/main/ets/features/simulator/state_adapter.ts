@@ -5,7 +5,7 @@
  * 使用鸭子类型，避免循环依赖。
  */
 
-import { getDecks, getShip } from '../state/game_state';
+import { getDecks, getShip, getShipDamageControls, isShipEscaped } from '../state/game_state';
 import { getSortieContext } from '../../domain/service/sortie';
 import type { GameStateFacade } from './battle_prediction_service';
 import { DeckSnapshotLike, ShipStateLike } from './fleet_builder';
@@ -32,6 +32,7 @@ class GameStateAdapterImpl implements GameStateFacade {
           api_nowhp:    s.hpNow,
           api_slot:     [...s.slots],
           api_slot_ex:  s.exSlot > 0 ? s.exSlot : undefined,
+          damageControls: isShipEscaped(uid) ? [] : getShipDamageControls(uid),
         });
       }
     }

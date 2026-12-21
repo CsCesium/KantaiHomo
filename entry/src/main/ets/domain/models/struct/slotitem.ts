@@ -1,3 +1,9 @@
+/** 应急修理要员或女神。uid 是装备实例，masterId 决定恢复量。 */
+export interface DamageControlItem {
+  uid: number;
+  masterId: 42 | 43;
+}
+
 export enum SlotItemMajorType {
   Unknown = 0,              // 未知/兜底
   Gun = 1,                  // 砲

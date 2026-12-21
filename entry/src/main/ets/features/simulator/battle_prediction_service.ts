@@ -23,7 +23,7 @@
  */
 
 import { BattleSimulator, SimulatorOpts } from './core';
-import { SimPrediction, Rank, SimShip } from './type';
+import { SimPrediction, Rank, SimShip, DamageControlUse } from './type';
 import {
   buildFleetInputFromApiPacket,
   DeckSnapshotLike,
@@ -47,6 +47,7 @@ export interface ShipHPSnapshot {
   damageDealt: number;
   /** 本场战斗受到的伤害累计（不封顶，含击沉后溢出） */
   damageReceivedTotal: number;
+  repairs: DamageControlUse[];
   /** 是否大破 (≤25%) */
   isTaiha:  boolean;
   /** 是否中破 (≤50%) */
@@ -107,6 +108,7 @@ function toHPSnapshot(ships: (SimShip | null)[] | null | undefined): ShipHPSnaps
         initHP:   s.initHP,
         damageDealt: s.damage,
         damageReceivedTotal: s.received,
+        repairs: s.repairs.slice(),
         isTaiha:  nowHP > 0 && nowHP * 4 <= s.maxHP,
         isChuuha: nowHP > 0 && nowHP * 4 > s.maxHP && nowHP * 2 <= s.maxHP,
         isShouha: nowHP > 0 && nowHP * 2 > s.maxHP && nowHP * 4 <= s.maxHP * 3,

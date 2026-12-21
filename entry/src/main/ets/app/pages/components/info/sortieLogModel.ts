@@ -494,6 +494,7 @@ export function buildEngagementSteps(record: BattleRecord): EngagementStep[] {
   const friend = friendNames(record);
   const enemy = enemyNames(record);
   const steps: EngagementStep[] = [];
+  const pendingSinks = new Map<string, EngagementStep>();
 
   for (const phase of seg.phases) {
     let headEmitted = false;
@@ -532,11 +533,11 @@ export function buildEngagementSteps(record: BattleRecord): EngagementStep[] {
         const attackerHpMax = explicitAttacker ? maxHpFor(seg.start, explicitAttacker) : 0;
         const attackerHpAfter = explicitAttacker ? hpNowFor(hp, explicitAttacker) : 0;
 
-        const after = Math.max(0, before - dmg);
+        const after = hit.hpAfterRepair ?? Math.max(0, before - dmg);
         arr[t.idx] = after;
 
         const max = maxHpFor(seg.start, t);
-        steps.push({
+        const step: EngagementStep = {
           key: `p${phase.seq}-${steps.length}`,
           phaseSeq: phase.seq,
           phaseLabel: label,
@@ -555,8 +556,19 @@ export function buildEngagementSteps(record: BattleRecord): EngagementStep[] {
           hpBefore: before,
           hpAfter: after,
           hpMax: max,
-          sunk: max > 0 && after <= 0,
-        });
+          sunk: max > 0 && after <= 0 && (t.side === 'enemy' || before > 0),
+        };
+        steps.push(step);
+        // 连击或雷击齐射可在中途打到 0 HP，损管在整次攻击结束后才生效。
+        if (t.side === 'friend' && (step.sunk || hit.hpAfterRepair !== undefined)) {
+          const key = t.fleet + '-' + t.idx;
+          if (step.sunk) pendingSinks.set(key, step);
+          if (after > 0) {
+            const pending = pendingSinks.get(key);
+            if (pending) pending.sunk = false;
+            pendingSinks.delete(key);
+          }
+        }
         headEmitted = true;
       }
     }

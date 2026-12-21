@@ -3,6 +3,8 @@
 import { Admiral, Materials, Deck, Ship, Ndock, Kdock, Quest, QuestState } from "../../domain/models";
 import type { LbasBase, LbasSquadron } from '../../domain/models/struct/lbas';
 import type { MapResourceGain } from '../../domain/models/struct/map';
+import type { DamageControlItem } from '../../domain/models/struct/slotitem';
+import { getSortieContext } from '../../domain/service/sortie';
 import { kvSet } from "../../infra/storage/kv";
 import {
   GameState,
@@ -1748,34 +1750,29 @@ class GameStateManager {
     return this.state.gameServerUrl;
   }
 
-  /**
-   * 获取舰娘的特殊装备状态（损管/女神）
-   * 检查舰娘装备槽（包括扩张槽）中是否有损管或女神
-   */
-  getShipSpecialEquip(uid: number): ShipSpecialEquip {
+  /** 实战优先消耗增设槽，再从上到下消耗普通槽。 */
+  getShipDamageControls(uid: number): DamageControlItem[] {
     const ship = this.state.ships.get(uid);
-    if (!ship) return { hasDamageControl: false, hasGoddess: false };
-
-    let hasDamageControl = false;
-    let hasGoddess = false;
-
-    const checkSlot = (slotUid: number): void => {
-      if (slotUid <= 0) return;
+    if (!ship) return [];
+    const used = getSortieContext()?.usedDamageControlUids;
+    const items: DamageControlItem[] = [];
+    for (const slotUid of [ship.exSlot, ...ship.slots]) {
+      if (slotUid <= 0 || used?.has(slotUid)) continue;
       const masterId = this.state.slotItemIndex.get(slotUid);
-      if (masterId === undefined) return;
-      if (masterId === GODDESS_MASTER_ID) {
-        hasGoddess = true;
-      } else if (masterId === DAMAGE_CONTROL_MASTER_ID) {
-        hasDamageControl = true;
+      if ((masterId === GODDESS_MASTER_ID || masterId === DAMAGE_CONTROL_MASTER_ID)
+        && !items.some(item => item.uid === slotUid)) {
+        items.push({ uid: slotUid, masterId });
       }
-    };
-
-    for (const slotUid of ship.slots) {
-      checkSlot(slotUid);
     }
-    checkSlot(ship.exSlot);
+    return items;
+  }
 
-    return { hasDamageControl, hasGoddess };
+  getShipSpecialEquip(uid: number): ShipSpecialEquip {
+    const items = this.getShipDamageControls(uid);
+    return {
+      hasDamageControl: items.some(item => item.masterId === DAMAGE_CONTROL_MASTER_ID),
+      hasGoddess: items.some(item => item.masterId === GODDESS_MASTER_ID),
+    };
   }
 
   private rebuildFleetBattleStatusForEscapedShips(fleet: FleetBattleStatus): FleetBattleStatus {
@@ -2093,6 +2090,7 @@ export const getShipGraphFilename = (masterId: number) => gameStateManager.getSh
 export const setGameServerUrl = (url: string) => gameStateManager.setGameServerUrl(url);
 export const getGameServerUrl = () => gameStateManager.getGameServerUrl();
 export const getShipSpecialEquip = (uid: number) => gameStateManager.getShipSpecialEquip(uid);
+export const getShipDamageControls = (uid: number) => gameStateManager.getShipDamageControls(uid);
 export const getShipMasterName = (masterId: number) => gameStateManager.getShipMasterName(masterId);
 export const isShipMasterLandBased = (masterId: number) => gameStateManager.isShipMasterLandBased(masterId);
 

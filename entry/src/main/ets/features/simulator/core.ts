@@ -59,28 +59,35 @@ function compactStages(stages: Array<SimStage | null> | null | undefined): SimSt
 
 // ─── 消耗品处理 ───────────────────────────────────────────────────────────────
 
+function useDamageControl(ship: SimShip): number | null {
+  const item = ship.damageControls.shift();
+  if (!item) return null;
+  ship.nowHP = item.masterId === 43 ? ship.maxHP : Math.floor(ship.maxHP / 5);
+  ship.repairs.push({ uid: item.uid, damageReceived: ship.received, hpAfter: ship.nowHP });
+  return item.masterId;
+}
+
 function damageShip(
   fromShip: SimShip | null | undefined,
   toShip:   SimShip | null | undefined,
   damage:   number,
+  pendingRepairs?: Set<SimShip>,
 ): { fromHP: number; toHP: number; item: number | null } {
   const fromHP = fromShip?.nowHP ?? 0;
-  let   toHP   = toShip?.nowHP ?? 0;
+  const before = toShip?.nowHP ?? 0;
   let   item: number | null = null;
 
   if (toShip != null) {
     toShip.received += damage;
-    toHP = Math.max(0, toShip.nowHP - damage);
-    // 大破修理女神检查（api_useitem 中的女神补给）
-    if (toHP <= 0 && toShip.useItem != null) {
-      item  = toShip.useItem;
-      toHP  = Math.floor(toShip.maxHP * 0.2);
-      toShip.useItem = null;
+    toShip.nowHP = Math.max(0, before - damage);
+    if (toShip.owner === ShipOwner.Ours && before > 0 && toShip.nowHP === 0
+      && toShip.maxHP > 0 && toShip.damageControls.length > 0) {
+      if (pendingRepairs) pendingRepairs.add(toShip);
+      else item = useDamageControl(toShip);
     }
-    toShip.nowHP = toHP;
     if (fromShip != null) fromShip.damage += damage;
   }
-  return { fromHP, toHP, item };
+  return { fromHP, toHP: toShip?.nowHP ?? 0, item };
 }
 
 // ─── Engagement / AerialInfo 生成 ─────────────────────────────────────────────
@@ -236,6 +243,18 @@ function simulateAerial(
   });
 }
 
+/** 同一轮雷击同时结算，集中命中一艘船时只在最后一发后触发一次损管。 */
+function finishTorpedoRepairs(attacks: SimAttack[], pending: Set<SimShip>): void {
+  for (let i = attacks.length - 1; i >= 0 && pending.size > 0; i--) {
+    const attack = attacks[i];
+    const ship = attack.toShip;
+    if (ship && pending.delete(ship)) {
+      attack.useItem = useDamageControl(ship);
+      attack.toHP = ship.nowHP;
+    }
+  }
+}
+
 function simulateTorpedoAttack(
   mainFleet:   (SimShip | null)[],
   escortFleet: (SimShip | null)[],
@@ -247,6 +266,7 @@ function simulateTorpedoAttack(
 ): SimAttack[] {
   const dam = eydam ?? [], rai = erai ?? [], cl = ecl ?? [];
   const list: SimAttack[] = [];
+  const pending = new Set<SimShip>();
   const mRange = mainFleet.length, eRange = enemyFleet.length;
 
   for (const [i, t] of rai.entries()) {
@@ -257,9 +277,10 @@ function simulateTorpedoAttack(
     if (toShip == null) continue;
     const damage = Math.floor(dam[i]);
     const hit: HitType = cl[i] === 2 ? HitType.Critical : (cl[i] === 1 ? HitType.Hit : HitType.Miss);
-    const { fromHP, toHP, item } = damageShip(fromShip, toShip, damage);
+    const { fromHP, toHP, item } = damageShip(fromShip, toShip, damage, pending);
     list.push(new SimAttack({ type: AttackType.Normal, fromShip, toShip, damage:[damage], hit:[hit], fromHP, toHP, useItem:item }));
   }
+  finishTorpedoRepairs(list, pending);
   return list;
 }
 
@@ -274,6 +295,7 @@ function simulateOpeningTorpedoAttack(
 ): SimAttack[] {
   const dam = eydamList ?? [], rai = eraiList ?? [], cl = eclList ?? [];
   const list: SimAttack[] = [];
+  const pending = new Set<SimShip>();
   const mRange = mainFleet.length, eRange = enemyFleet.length;
 
   for (const [i, tList] of rai.entries()) {
@@ -286,10 +308,11 @@ function simulateOpeningTorpedoAttack(
       if (toShip == null) continue;
       const damage = Math.floor(dam[i]?.[j] ?? 0);
       const hit: HitType = cl[i]?.[j] === 2 ? HitType.Critical : (cl[i]?.[j] === 1 ? HitType.Hit : HitType.Miss);
-      const { fromHP, toHP, item } = damageShip(fromShip, toShip, damage);
+      const { fromHP, toHP, item } = damageShip(fromShip, toShip, damage, pending);
       list.push(new SimAttack({ type: AttackType.Normal, fromShip, toShip, damage:[damage], hit:[hit], fromHP, toHP, useItem:item }));
     }
   }
+  finishTorpedoRepairs(list, pending);
   return list;
 }
 
@@ -921,6 +944,11 @@ export class BattleSimulator {
   // ── prepare / assert ────────────────────────────────────────────────────────
 
   private _prepare(packet: Record<string, unknown>, path: string): void {
+    if (path.startsWith('/kcsapi/api_req_practice/')) {
+      for (const ship of [...(this.mainFleet ?? []), ...(this.escortFleet ?? [])]) {
+        if (ship) ship.damageControls = [];
+      }
+    }
     if (this.enemyFleet == null) {
       const eMaxHps = (packet.api_e_maxhps ?? packet.api_maxhps) as number[];
       const eNowHps = (packet.api_e_nowhps ?? packet.api_nowhps) as number[];

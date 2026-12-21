@@ -41,6 +41,8 @@ export interface BattleHpSnapshot {
 export interface DamageInstance {
   target: FleetRef;
   damage: number;
+  /** 本次攻击结算触发损管时的恢复后 HP，供逐次回放使用。 */
+  hpAfterRepair?: number;
   critical?: number; // 0 miss, 1 hit, 2 crit (depends on phase)
   hitIndex?: number; // original index within the API hit list, before zero-damage hits are filtered
 }

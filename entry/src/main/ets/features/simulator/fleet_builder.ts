@@ -22,6 +22,7 @@ export interface ShipStateLike {
   api_slot?:    number[];
   /** 补强增设 */
   api_slot_ex?: number;
+  damageControls?: RawFleetShip['damageControls'];
   /** 近代化改修 */
   api_kyouka?:  number[];
   /** 现在火力 [current, max] */
@@ -59,6 +60,7 @@ function buildRawFleet(
       api_nowhp:    s.api_nowhp,
       api_slot:     s.api_slot    ?? [],
       api_slot_ex:  s.api_slot_ex,
+      damageControls: s.damageControls,
       api_kyouka:   s.api_kyouka,
       api_karyoku:  s.api_karyoku,
       api_raisou:   s.api_raisou,

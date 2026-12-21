@@ -28,6 +28,7 @@ import { publishAlert } from '../../alerts/bus';
 import { setLastBattleHasTaihaRisk, setLastBattleTaihaShips } from '../../alerts/lastBattleState';
 import type { BattleResultAlert } from '../../alerts/type';
 import { getBattlePredictionService, simSnapshotToDomainPrediction } from '../../simulator';
+import type { ShipHPSnapshot } from '../../simulator';
 import { isSpecialAttackApiCode } from '../../calc';
 
 // ==================== 演习预览支持 ====================
@@ -185,6 +186,7 @@ function predictFromSimulator(
   apiPath: string,
   apiData: Record<string, unknown> | undefined,
   resetFirst: boolean,
+  segment: BattleSegment,
 ): BattlePrediction | null {
   if (!apiData) return null;
   let svc;
@@ -207,11 +209,46 @@ function predictFromSimulator(
   if (!snap) return null;
 
   const context = getSortieContext();
+  if (context) {
+    for (const ship of snap.mainFleet) recordDamageControls(context, segment, ship, 'main');
+    for (const ship of snap.escortFleet) recordDamageControls(context, segment, ship, 'escort');
+  }
   return simSnapshotToDomainPrediction(
     snap,
     context?.fleetSnapshot?.ships?.map(s => ({ uid: s.uid, name: s.name })),
     context?.fleetSnapshotEscort?.ships?.map(s => ({ uid: s.uid, name: s.name })),
   );
+}
+
+/** 模拟器跨昼夜累计，日志按命中拆分。按舰位、累计承伤定位同一次恢复。 */
+function recordDamageControls(
+  context: SortieContext, segment: BattleSegment, ship: ShipHPSnapshot, fleet: 'main' | 'escort',
+): void {
+  if (ship.repairs.length === 0) return;
+  const idx = fleet === 'main' ? ship.pos : ship.pos - 6;
+  const end = segment.end.friend[fleet];
+  if (end && idx >= 0 && idx < end.now.length) end.now[idx] = ship.nowHP;
+
+  const used = context.usedDamageControlUids ?? new Set<number>();
+  for (const repair of ship.repairs) used.add(repair.uid);
+  context.usedDamageControlUids = used;
+
+  let received = 0;
+  let next = 0;
+  for (const phase of segment.phases) {
+    for (const event of phase.events) {
+      for (const hit of event.hits) {
+        const target = hit.target;
+        if (target.side !== 'friend' || target.fleet !== fleet || target.idx !== idx) continue;
+        received += Math.max(0, Math.floor(hit.damage));
+        if (received === ship.repairs[next].damageReceived) {
+          hit.hpAfterRepair = ship.repairs[next].hpAfter;
+          next++;
+          if (next === ship.repairs.length) return;
+        }
+      }
+    }
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -403,7 +440,7 @@ class BattleHandler implements Handler {
     // 基地空袭的 prediction 由 parser 的 buildAirRaidPrediction 提供 —— simulator
     // 的 mainFleet 是出击舰娘，与空袭基地语义不符，所以走原 payload。
     if (!isAirRaid) {
-      const simPred = predictFromSimulator(apiPath, apiData, /*resetFirst*/ true);
+      const simPred = predictFromSimulator(apiPath, apiData, /*resetFirst*/ true, segment);
       if (simPred) prediction = simPred;
     }
 
@@ -478,9 +515,10 @@ class BattleHandler implements Handler {
     // 夜战留下的 HP/伤害累计带进当前记录。新 simulator 会再以本包的 api_f_*hps
     // 对齐当前参战舰队 HP，避免刷新后的 GameState 快照滞后。
     const contextBeforeNight = getSortieContext();
-    const continuesDayBattle = !!contextBeforeNight?.pendingBattle?.daySegment
-      && !contextBeforeNight.pendingBattle.isAirRaid;
-    const simPred = predictFromSimulator(apiPath, apiData, /*resetFirst*/ !continuesDayBattle);
+    const daySegment = contextBeforeNight?.pendingBattle?.isAirRaid
+      ? null : contextBeforeNight?.pendingBattle?.daySegment;
+    const merged = daySegment ? mergeBattleSegments(daySegment, segment) : segment;
+    const simPred = predictFromSimulator(apiPath, apiData, /*resetFirst*/ !daySegment, merged);
     if (simPred) prediction = simPred;
 
     // 演习直入夜战(api_req_practice/midnight_battle 罕见但可能)：合成上下文。
@@ -494,15 +532,7 @@ class BattleHandler implements Handler {
       context.pendingBattle = null;
     }
 
-    // 2. 合并昼夜战（仅用于 BattleRecord.hpEnd 等下游消费者；preview 直接看 prediction）
-    let merged: BattleSegment;
-    if (context?.pendingBattle?.daySegment) {
-      merged = mergeBattleSegments(context.pendingBattle.daySegment, segment);
-    } else {
-      merged = segment;
-    }
-
-    // 3. 更新内存状态
+    // 2. 更新内存状态
     if (context) {
       // 再 enrich 一次：simulator 可能在演习/开幕夜战等场景下还没收到 sortie
       // 上下文的舰队信息（init 用的是 GameState），这里用当前 fleetSnapshot 兜底。

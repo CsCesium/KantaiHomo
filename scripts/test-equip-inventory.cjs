@@ -25,6 +25,7 @@ function compile(source, modules = {}) {
 const inventory = compile(read('features/panel/equipInventory.ts'));
 const state = compile(read('features/state/game_state.ts'), {
   '../../domain/models': {}, '../../infra/storage/kv': {},
+  '../../domain/service/sortie': { getSortieContext: () => null },
 });
 const pageSource = read('app/pages/components/info/EquipInfoPage.ets');
 const logic = pageSource.slice(0, pageSource.indexOf('  @Builder'))

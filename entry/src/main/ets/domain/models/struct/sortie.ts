@@ -60,6 +60,9 @@ export interface SortieContext {
    */
   pendingHpPatches?: ReadonlyArray<{ uid: number; hpNow: number; hpMax: number }>;
 
+  /** 本次出击已触发的损管实例。返港后以服务器装备数据为准。 */
+  usedDamageControlUids?: Set<number>;
+
   /**
    * BATTLE_RESULT 中 api_escape 给出的退避候选 UID。
    * goback_port 请求本身只确认操作，不携带候选 index；用户选择退避せず时

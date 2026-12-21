@@ -5,6 +5,8 @@
  * 移植自 poi/lib/utils/simulator.js，去除 poi 特有字段，适配 OHOS/ArkTS 标准 API 数据结构。
  */
 
+import type { DamageControlItem } from '../../domain/models/struct/slotitem';
+
 // ─── Stage ───────────────────────────────────────────────────────────────────
 
 export const StageType = {
@@ -106,6 +108,13 @@ export type ShipOwner = typeof ShipOwner[keyof typeof ShipOwner];
 /** [firepower, torpedo, AA, armor] */
 export type Param4 = [number, number, number, number];
 
+export interface DamageControlUse {
+  uid: number;
+  /** 触发时该舰累计承伤，用于在战斗日志中定位恢复时机。 */
+  damageReceived: number;
+  hpAfter: number;
+}
+
 export interface ShipOpts {
   id:         number;
   owner:      ShipOwner;
@@ -116,7 +125,6 @@ export interface ShipOpts {
   damage?:    number;
   received?:  number;
   items?:     (number | null)[];
-  useItem?:   number | null;
   baseParam?: Param4;
   finalParam?: Param4;
   /** 原始 API 数据，可选 */
@@ -136,7 +144,8 @@ export class SimShip {
   /** 该舰本场战斗受到的伤害累计（不封顶，含击沉后溢出） */
   received:   number;
   items:      (number | null)[];
-  useItem:    number | null;
+  damageControls: DamageControlItem[];
+  repairs: DamageControlUse[] = [];
   baseParam?: Param4;
   finalParam?: Param4;
   raw?:       RawFleetShip | null;
@@ -152,7 +161,7 @@ export class SimShip {
     this.damage     = opts.damage ?? 0;
     this.received   = opts.received ?? 0;
     this.items      = opts.items ?? [];
-    this.useItem    = opts.useItem ?? null;
+    this.damageControls = opts.raw?.damageControls?.slice() ?? [];
     this.baseParam  = opts.baseParam;
     this.finalParam = opts.finalParam;
     this.raw        = opts.raw ?? null;
@@ -402,6 +411,8 @@ export interface RawFleetShip {
   api_slot:     number[];
   /** 补强增设槽 slot item ID，无则为 -1 */
   api_slot_ex?: number;
+  /** 已按使用顺序解析的损管，api_slot 本身只包含实例 ID。 */
+  damageControls?: DamageControlItem[];
   /** 近代化改修值 [firepower, torpedo, aa, armor, luck, hp, asw] */
   api_kyouka?:  number[];
   /** 现在火力 [current, max] */
