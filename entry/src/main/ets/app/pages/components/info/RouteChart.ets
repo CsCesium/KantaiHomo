@@ -58,7 +58,7 @@ export default struct RouteChart {
       if (icons === this.icons) icons.set(file, { pixels, aspect: size.width / size.height });
       else void pixels.release();
     } catch (_e) {
-      // Keep the marker and ID visible if a bundled icon cannot be decoded.
+      // The node ID remains visible if a bundled icon cannot be decoded.
     } finally {
       void source?.release();
     }
@@ -93,7 +93,7 @@ export default struct RouteChart {
     c.lineWidth = active ? 2.7 : 1;
     c.setLineDash(!active ? [3, 4] : line.probability === null ? [5, 3] : []);
     c.beginPath();
-    c.moveTo(line.from.x, line.from.y);
+    c.moveTo(line.from.x + ux * line.from.radius, line.from.y + uy * line.from.radius);
     c.lineTo(endX - ux * head * 0.7, endY - uy * head * 0.7);
     c.stroke();
     c.setLineDash([]);
@@ -109,32 +109,27 @@ export default struct RouteChart {
   private marker(n: ChartNode, hasRoute: boolean): void {
     const c = this.ctx;
     const chosen = this.selected === n.id;
-    const p = n.model.probability;
     const manual = n.model.type === 91;
-    const active = p !== 0;
-    const color = manual ? GOLD : !active ? '#7095A8' : p === null ? UNKNOWN : p >= 0.999999 ? AQUA : GOLD;
-    const icon = this.icons.get(n.icon);
-    c.beginPath();
     if (manual) {
       const r = n.radius + 1;
+      c.beginPath();
       c.moveTo(n.x, n.y - r);
       c.lineTo(n.x + r, n.y);
       c.lineTo(n.x, n.y + r);
       c.lineTo(n.x - r, n.y);
       c.closePath();
-    } else {
-      c.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+      c.fillStyle = INK;
+      c.fill();
+      c.lineWidth = 1.8;
+      c.strokeStyle = GOLD;
+      c.stroke();
     }
-    c.fillStyle = INK;
-    c.fill();
-    c.lineWidth = active || manual ? 1.8 : 1;
-    c.strokeStyle = color;
-    c.stroke();
+    const icon = this.icons.get(n.icon);
     if (icon) {
       const size = manual ? n.radius * 1.25 : (n.radius - 1) * 2;
       const w = size * Math.min(1, icon.aspect);
       const h = size / Math.max(1, icon.aspect);
-      c.globalAlpha = hasRoute && !active && !chosen ? 0.55 : 1;
+      c.globalAlpha = hasRoute && n.model.probability === 0 && !chosen ? 0.55 : 1;
       c.drawImage(icon.pixels, n.x - w / 2, n.y - h / 2, w, h);
       c.globalAlpha = 1;
     }
@@ -214,7 +209,7 @@ export default struct RouteChart {
           if (id) this.onSelect(id);
         })
       Row({ space: 10 }) {
-        Text('○ 必经').fontSize(11).fontColor(AQUA)
+        Text('→ 必经').fontSize(11).fontColor(AQUA)
         Text('◇ 可选').fontSize(11).fontColor(GOLD)
         Row({ space: 3 }) {
           Image($rawfile(nodeIcon(5))).width(14).height(14).objectFit(ImageFit.Contain)
