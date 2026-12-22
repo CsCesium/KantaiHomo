@@ -6,7 +6,7 @@ import { firstFleet } from '../../../../features/routePrediction/firstFleet';
 import { RouteFleet } from '../../../../features/routePrediction/fleet';
 import { Encounter, Prediction, PredictedNode, PredictedEdge, RouteAtlas, RouteMap,
   SortiePath } from '../../../../features/routePrediction/model';
-import { fleetNames, nodeType, probabilityText, stageFor } from '../../../../features/routePrediction/display';
+import { fleetNames, nodeIcon, nodeType, probabilityText, stageFor } from '../../../../features/routePrediction/display';
 import { predictRoute } from '../../../../features/routePrediction/predict';
 import { areaName } from './sortieLogModel';
 import RouteChart from './RouteChart';
@@ -211,7 +211,12 @@ export default struct RoutePredictionPage {
           .value(this.selected + ' 点').font({ size: 15, weight: FontWeight.Bold })
           .fontColor(MAIN).backgroundColor('#253649')
           .onSelect((index: number) => this.select(this.prediction.nodes[index].id))
-        Text(nodeType(this.detail?.type ?? -1)).fontSize(15).fontWeight(FontWeight.Bold).fontColor(MAIN)
+        if (this.detail) {
+          Row({ space: 5 }) {
+            Image($rawfile(nodeIcon(this.detail.type, this.detail.id))).width(20).height(20).objectFit(ImageFit.Contain)
+            Text(nodeType(this.detail.type)).fontSize(15).fontWeight(FontWeight.Bold).fontColor(MAIN)
+          }
+        }
         Blank()
         if (this.fleet && this.detail) {
           Text(this.detail.probability === 0 && this.pending.length > 0 ? '选路待定' :

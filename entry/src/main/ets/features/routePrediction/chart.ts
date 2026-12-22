@@ -1,11 +1,14 @@
 import type { Prediction, PredictedNode } from './model';
-import { probabilityText } from './display';
+import { nodeIcon, probabilityText } from './display';
 
 export interface ChartNode {
   id: string;
+  icon: string;
   x: number;
   y: number;
   radius: number;
+  idX: number;
+  idY: number;
   model: PredictedNode;
 }
 
@@ -31,10 +34,15 @@ export interface RouteChartLayout {
   labels: ChartLabel[];
 }
 
+function idHalfWidth(id: string): number {
+  return id.length > 1 ? 8 : 5;
+}
+
 export function nearestNode(nodes: ChartNode[], x: number, y: number): string {
   let nearest = '';
   let distance = 24;
   for (const node of nodes) {
+    if (Math.abs(node.idX - x) < idHalfWidth(node.id) && Math.abs(node.idY - y) < 7) return node.id;
     const delta = Math.hypot(node.x - x, node.y - y);
     if (delta < distance) {
       nearest = node.id;
@@ -44,13 +52,43 @@ export function nearestNode(nodes: ChartNode[], x: number, y: number): string {
   return nearest;
 }
 
+// Place IDs beside the artwork, keeping the existing node centres for hit testing.
+function placeIds(nodes: ChartNode[], labels: ChartLabel[], lines: ChartLine[], width: number): void {
+  const placed: ChartNode[] = [];
+  for (const n of nodes) {
+    const half = idHalfWidth(n.id);
+    // Try the four corners and sides first, then the gaps between them.
+    for (const angle of [-2, -6, 2, 6, -4, 4, 0, 8, -3, -5, 3, 5, -1, -7, 1, 7]) {
+      const x = n.x + Math.cos(angle * Math.PI / 8) * (n.radius + half);
+      const y = n.y + Math.sin(angle * Math.PI / 8) * (n.radius + 6);
+      if (x < half + 1 || x > width - half - 1 || y < 7 || y > width * 0.6 - 7) continue;
+      if (nodes.some(o => o !== n && Math.hypot(Math.max(0, Math.abs(o.x - x) - half),
+        Math.max(0, Math.abs(o.y - y) - 6)) < o.radius)) continue;
+      if (labels.some(l => Math.abs(l.x - x) < l.width / 2 + half + 1 && Math.abs(l.y - y) < 16)) continue;
+      if (placed.some(o => Math.abs(o.idX - x) < half + idHalfWidth(o.id) + 2 && Math.abs(o.idY - y) < 14)) continue;
+      // Prefer a clear side, but allow text over a line on crowded maps.
+      n.idX = x;
+      n.idY = y;
+      if (!lines.some(l => {
+        const dx = l.to.x - l.from.x;
+        const dy = l.to.y - l.from.y;
+        const t = ((x - l.from.x) * dx + (y - l.from.y) * dy) / (dx * dx + dy * dy);
+        return t > 0 && t < 1 && Math.hypot(x - l.from.x - t * dx, y - l.from.y - t * dy) < half + 2;
+      })) break;
+    }
+    placed.push(n);
+  }
+}
+
 // Map coordinates are in the game's 1200 × 720 space. Draw and hit-test
 // using the same projection, including on narrow portrait screens.
 export function chartLayout(result: Prediction, width: number): RouteChartLayout {
-  const nodes: ChartNode[] = result.nodes.map(model => ({
-    id: model.id, model, x: model.x * width / 1200, y: model.y * width / 1200,
-    radius: Math.min(14, Math.max(9, width / 38)),
-  }));
+  const nodes: ChartNode[] = result.nodes.map(model => {
+    const x = model.x * width / 1200;
+    const y = model.y * width / 1200;
+    return { id: model.id, model, icon: nodeIcon(model.type, model.id), x, y, idX: x, idY: y,
+      radius: Math.min(14, Math.max(9, width / 38)) };
+  });
   const lines: ChartLine[] = [];
   const labels: ChartLabel[] = [];
   for (const n of nodes) {
@@ -102,5 +140,6 @@ export function chartLayout(result: Prediction, width: number): RouteChartLayout
     }
     if (backup) labels.push(backup);
   }
+  placeIds(nodes, labels, lines, width);
   return { nodes, lines, labels };
 }

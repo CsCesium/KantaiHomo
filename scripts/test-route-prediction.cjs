@@ -383,14 +383,38 @@ test('node details keep enemy formations separate from route probabilities and l
   assert.ok(map('5-6').nodes.find(n => n.id === 'Q1').range);
 });
 
-test('every visible node is selectable and fork labels fit narrow and wide charts', () => {
+test('route markers use bundled node icons, including the second start and unknown types', () => {
+  const { nodeIcon } = load(path.join(routes, 'display'));
+  const { chartLayout } = load(path.join(routes, 'chart'));
+  const expected = {
+    0: 'start_1', 2: 'resource', 3: 'vortex', 4: 'battle', 5: 'boss', 6: 'landing', 7: 'air_battle',
+    8: 'port', 9: 'resource', 10: 'air_strike', 11: 'night', 12: 'night_to_day', 13: 'map_main_17',
+    14: 'empty', 15: 'map_main_18', 90: 'empty', 91: 'empty', '-1': 'unknown',
+  };
+  for (const [type, name] of Object.entries(expected)) {
+    const file = nodeIcon(Number(type), '1');
+    assert.equal(file, 'icons/node/' + name + '.png');
+    assert.ok(fs.existsSync(path.join(root, 'resources/rawfile', file)), file);
+  }
+  assert.equal(nodeIcon(999, '2'), 'icons/node/unknown.png');
+  const view = chartLayout(predictRoute(map('5-6'), null, new Map(), 4), 320);
+  const second = view.nodes.find(n => n.id === '2');
+  assert.equal(second.icon, 'icons/node/start_2.png');
+  assert.ok(fs.existsSync(path.join(root, 'resources/rawfile', second.icon)));
+  assert.equal(view.nodes.find(n => n.id === 'Q2').icon, 'icons/node/battle.png');
+});
+
+test('every visible node and ID is selectable and fork labels fit narrow and wide charts', () => {
   const { chartLayout, nearestNode } = load(path.join(routes, 'chart'));
   for (const m of atlas.maps) {
     const preview = predictRoute(m, fleet('CV CVL CL DD DD DD'), new Map(), m.breakpoints.length + 1);
-    for (const width of [300, 720]) {
+    for (const width of [300, 320, 360, 720]) {
       const view = chartLayout(preview, width);
       for (const n of view.nodes) {
         assert.equal(nearestNode(view.nodes, n.x, n.y), n.id);
+        assert.equal(nearestNode(view.nodes, n.idX, n.idY), n.id, m.id + '/' + n.id);
+        assert.ok(n.idX >= 6 && n.idX <= width - 6 && n.idY >= 7 && n.idY <= width * 0.6 - 7);
+        assert.ok(!view.labels.some(l => Math.abs(l.x - n.idX) < l.width / 2 + 5 && Math.abs(l.y - n.idY) < 14));
         assert.equal(n.x, n.model.x * width / 1200);
       }
       assert.equal(nearestNode(view.nodes, 0, 0), '');

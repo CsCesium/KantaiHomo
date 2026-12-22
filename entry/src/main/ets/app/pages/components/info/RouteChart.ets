@@ -1,12 +1,18 @@
 import image from '@ohos.multimedia.image';
 import { mapBackground } from '../../../../features/routePrediction/background';
 import { ChartLine, ChartNode, chartLayout, nearestNode } from '../../../../features/routePrediction/chart';
+import { nodeIcon } from '../../../../features/routePrediction/display';
 import { Prediction, RouteMap } from '../../../../features/routePrediction/model';
 
 const AQUA = '#68F1D3';
 const GOLD = '#FFD37A';
 const UNKNOWN = '#D5B8FF';
 const INK = '#081E30';
+
+interface MarkerIcon {
+  pixels: image.PixelMap;
+  aspect: number;
+}
 
 @ComponentV2
 export default struct RouteChart {
@@ -21,6 +27,7 @@ export default struct RouteChart {
   private request: number = 0;
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private points: ChartNode[] = [];
+  private icons: Map<string, MarkerIcon | undefined> = new Map();
   private ready: boolean = false;
 
   aboutToAppear(): void {
@@ -30,8 +37,31 @@ export default struct RouteChart {
   aboutToDisappear(): void {
     this.request++;
     this.ready = false;
+    for (const icon of this.icons.values()) void icon?.pixels.release();
+    this.icons = new Map();
     void this.backdrop?.release();
     this.backdrop = undefined;
+  }
+
+  private async loadIcon(file: string): Promise<void> {
+    const icons = this.icons;
+    icons.set(file, undefined);
+    let source: image.ImageSource | undefined;
+    try {
+      const manager = this.getUIContext().getHostContext()?.resourceManager;
+      if (!manager) return;
+      const bytes = await manager.getRawFileContent(file);
+      if (icons !== this.icons) return;
+      source = image.createImageSource(bytes.buffer);
+      const size = source.getImageInfoSync().size;
+      const pixels = await source.createPixelMap();
+      if (icons === this.icons) icons.set(file, { pixels, aspect: size.width / size.height });
+      else void pixels.release();
+    } catch (_e) {
+      // Keep the marker and ID visible if a bundled icon cannot be decoded.
+    } finally {
+      void source?.release();
+    }
   }
 
   @Monitor('map', 'server')
@@ -76,14 +106,16 @@ export default struct RouteChart {
     c.fill();
   }
 
-  private marker(n: ChartNode): void {
+  private marker(n: ChartNode, hasRoute: boolean): void {
     const c = this.ctx;
     const chosen = this.selected === n.id;
-    const active = n.model.probability !== 0;
-    const color = n.model.type === 5 ? '#FF907B' : n.model.type === 91 ? GOLD :
-      n.model.probability === null ? UNKNOWN : AQUA;
+    const p = n.model.probability;
+    const manual = n.model.type === 91;
+    const active = p !== 0;
+    const color = manual ? GOLD : !active ? '#7095A8' : p === null ? UNKNOWN : p >= 0.999999 ? AQUA : GOLD;
+    const icon = this.icons.get(n.icon);
     c.beginPath();
-    if (n.model.type === 91) {
+    if (manual) {
       const r = n.radius + 1;
       c.moveTo(n.x, n.y - r);
       c.lineTo(n.x + r, n.y);
@@ -93,11 +125,19 @@ export default struct RouteChart {
     } else {
       c.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
     }
-    c.fillStyle = active ? color : INK;
+    c.fillStyle = INK;
     c.fill();
-    c.lineWidth = 1.5;
-    c.strokeStyle = active ? INK : n.model.type === 5 || n.model.type === 91 ? color : '#86ABBC';
+    c.lineWidth = active || manual ? 1.8 : 1;
+    c.strokeStyle = color;
     c.stroke();
+    if (icon) {
+      const size = manual ? n.radius * 1.25 : (n.radius - 1) * 2;
+      const w = size * Math.min(1, icon.aspect);
+      const h = size / Math.max(1, icon.aspect);
+      c.globalAlpha = hasRoute && !active && !chosen ? 0.55 : 1;
+      c.drawImage(icon.pixels, n.x - w / 2, n.y - h / 2, w, h);
+      c.globalAlpha = 1;
+    }
     if (chosen) {
       c.strokeStyle = '#FFFFFF';
       c.lineWidth = 2;
@@ -105,9 +145,6 @@ export default struct RouteChart {
       c.arc(n.x, n.y, n.radius + 3, 0, Math.PI * 2);
       c.stroke();
     }
-    c.fillStyle = active ? INK : '#D4E5EB';
-    c.font = 'bold ' + Math.min(n.id.length > 1 ? 11 : 14, Math.max(8, n.radius * 1.2)) + 'px sans-serif';
-    c.fillText(n.id, n.x, n.y + 0.5);
   }
 
   @Monitor('prediction', 'selected', 'backdrop', 'showImage')
@@ -147,7 +184,23 @@ export default struct RouteChart {
       c.font = 'bold 10px sans-serif';
       c.fillText(label.text, label.x, label.y + 0.5);
     }
-    for (const node of view.nodes) this.marker(node);
+    const pending: Promise<void>[] = [];
+    for (const node of view.nodes) {
+      if (!this.icons.has(node.icon)) pending.push(this.loadIcon(node.icon));
+      this.marker(node, this.prediction.paths.length > 0);
+    }
+    if (pending.length > 0) void Promise.all(pending).then(() => this.draw());
+    c.save();
+    c.lineWidth = 3;
+    c.lineJoin = 'round';
+    c.strokeStyle = INK;
+    for (const n of view.nodes) {
+      c.fillStyle = this.selected === n.id || n.model.probability !== 0 ? '#FFFFFF' : '#C3D9E6';
+      c.font = n.id.length > 1 ? 'bold 10px sans-serif' : 'bold 12px sans-serif';
+      c.strokeText(n.id, n.idX, n.idY);
+      c.fillText(n.id, n.idX, n.idY);
+    }
+    c.restore();
   }
 
   build() {
@@ -161,9 +214,12 @@ export default struct RouteChart {
           if (id) this.onSelect(id);
         })
       Row({ space: 10 }) {
-        Text('● 必经').fontSize(11).fontColor(AQUA)
-        Text('◆ 可选').fontSize(11).fontColor(GOLD)
-        Text('● 首领').fontSize(11).fontColor('#FF907B')
+        Text('○ 必经').fontSize(11).fontColor(AQUA)
+        Text('◇ 可选').fontSize(11).fontColor(GOLD)
+        Row({ space: 3 }) {
+          Image($rawfile(nodeIcon(5))).width(14).height(14).objectFit(ImageFit.Contain)
+          Text('首领').fontSize(11).fontColor('#FF907B')
+        }
         Text('? 未知').fontSize(11).fontColor(UNKNOWN)
         Blank()
         if (this.backdrop) {
