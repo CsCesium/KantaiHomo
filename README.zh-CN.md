@@ -58,26 +58,28 @@
 
 ## 从源码构建
 
-使用 DevEco Studio 打开仓库根目录，安装 HarmonyOS SDK 6.x。参考 [build-profile.example.json5](build-profile.example.json5) 创建本机 `build-profile.json5`，选择已安装的 SDK，并在 IDE 中配置签名。要与 v1.1.5 发布包一致，请将目标和兼容 SDK 均设为 `6.1.0(23)`。签名文件与口令仅保存在本机。
+使用 DevEco Studio 打开仓库根目录，安装支持 API 23 的 HarmonyOS SDK。将 [build-profile.example.json5](build-profile.example.json5) 复制为本机 `build-profile.json5`。示例默认生成未签名包，目标和兼容 SDK 均为 `6.1.0(23)`。需要安装到设备时，在 IDE 中配置签名。签名文件与口令仅保存在本机。
 
 将 DevEco Studio 的 `ohpm` 和 `hvigorw` 加入 PATH，在仓库根目录运行以下命令。
 
 ```powershell
-ohpm install
+ohpm install --all
+$env:BUILD_MODE = 'release'
 hvigorw --mode module -p product=default -p module=entry@default -p buildMode=release assembleHap
 ```
 
-生成的 HAP 位于 `entry/build/default/outputs/default/`，包名为 `io.github.cesium.kchomo`。调试构建可将 `buildMode=release` 改为 `buildMode=debug`。
+生成的 HAP 位于 `entry/build/default/outputs/default/`，包名为 `io.github.cesium.kchomo`。调试构建时将 `BUILD_MODE` 和 `buildMode` 都改为 `debug`。
+
+[GitHub Actions](.github/workflows/release_hap.yml) 自动测试并构建未签名 HAP。手动运行只生成构建产物。发布新版本前请查看[标签规则与发布步骤](.github/CI.md)。
 
 <details>
 <summary><strong>测试与代码导航</strong></summary>
 
-使用 Node.js 运行 [scripts](scripts/) 下的回归测试。以下示例需要 Node.js 能加载 `typescript`，也可以在脚本名后传入 TypeScript 模块的绝对路径。
+使用 Node.js 22 在仓库根目录运行全部[回归测试](scripts/)。安装依赖后，也可以用 `node scripts/test-route-prediction.cjs` 单独运行一个文件。
 
 ```powershell
-node scripts/test-route-prediction.cjs
-node scripts/test-resource-log.cjs
-node scripts/test-deck-builder.cjs
+npm ci --ignore-scripts
+npm test
 ```
 
 - [页面与面板](entry/src/main/ets/app/pages/) · [ArkWeb 宿主](entry/src/main/ets/infra/web/) · [本地存储](entry/src/main/ets/infra/storage/)

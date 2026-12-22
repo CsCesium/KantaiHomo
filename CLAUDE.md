@@ -246,17 +246,22 @@ The project uses **Hvigor** (HarmonyOS build tool), configured via `hvigorfile.t
 ### Common Commands
 
 ```bash
-# Build debug APK/HAP
-hvigor build --mode debug
+# Run the Node.js 22 regression suite
+npm ci --ignore-scripts
+npm test
 
-# Build release HAP
-hvigor build --mode release
+# Install dependencies after creating build-profile.json5 from the example
+ohpm install --all
 
-# Run unit tests (local JVM)
-hvigor test --type unit
+# Run ArkTS local tests on Windows and check the Hypium report
+hvigorw test -p module=entry -p coverage=false --no-daemon
+pwsh -File scripts/ci/check-hypium.ps1
+
+# Build the release HAP
+BUILD_MODE=release hvigorw --mode module -p product=default -p module=entry@default -p buildMode=release assembleHap
 
 # Run device/emulator tests
-hvigor test --type ohos
+hvigorw onDeviceTest -p module=entry
 ```
 
 ---
@@ -359,4 +364,4 @@ Use `HiLog` from `@kit.PerformanceAnalysisKit`. Domain-specific log tags follow 
 
 ## CI/CD
 
-No automated CI/CD pipelines are currently configured. Builds are produced manually via DevEco Studio or the Hvigor CLI.
+GitHub Actions runs regression tests, Hypium local tests and an unsigned release build for pull requests, pushes to `main` and `beta`, and manual runs. New `vX.Y.Z` tags on commits on `main` also publish a GitHub Release. See [the workflow](.github/workflows/release_hap.yml) and [release guide](.github/CI.md).

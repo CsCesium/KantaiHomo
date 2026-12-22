@@ -58,26 +58,28 @@
 
 ## Build from source
 
-Open the repository root in DevEco Studio with HarmonyOS SDK 6.x installed. Create a local `build-profile.json5` from [the example](build-profile.example.json5), select your SDK, and configure signing in the IDE. To match the v1.1.5 package, set both the target and compatible SDK versions to `6.1.0(23)`. Keep signing files and passwords local.
+Open the repository root in DevEco Studio with an SDK that supports API 23. Copy [the example](build-profile.example.json5) to a local `build-profile.json5`. It builds an unsigned HAP with target and compatible SDK versions set to `6.1.0(23)`. Configure signing in the IDE for device installation. Keep signing files and passwords local.
 
 Add DevEco Studio’s `ohpm` and `hvigorw` to PATH and run these commands from the repository root.
 
 ```powershell
-ohpm install
+ohpm install --all
+$env:BUILD_MODE = 'release'
 hvigorw --mode module -p product=default -p module=entry@default -p buildMode=release assembleHap
 ```
 
-The HAP is written to `entry/build/default/outputs/default/` with bundle ID `io.github.cesium.kchomo`. For a debug build, change `buildMode=release` to `buildMode=debug`.
+The HAP is written to `entry/build/default/outputs/default/` with bundle ID `io.github.cesium.kchomo`. For a debug build, set both `BUILD_MODE` and `buildMode` to `debug`.
+
+[GitHub Actions](.github/workflows/release_hap.yml) tests and builds unsigned HAPs. Manual runs only upload artifacts. A new `vX.Y.Z` tag on a commit on `main` publishes a GitHub Release after all checks pass. See the [release guide (中文)](.github/CI.md).
 
 <details>
 <summary><strong>Tests and code navigation</strong></summary>
 
-Run the regression tests in [scripts](scripts/) with Node.js. The examples below require a resolvable `typescript` package. You can also pass its absolute module path as the first argument after the script name.
+Run all [regression tests](scripts/) from the repository root with Node.js 22. After installing dependencies, run a single file with a command such as `node scripts/test-route-prediction.cjs`.
 
 ```powershell
-node scripts/test-route-prediction.cjs
-node scripts/test-resource-log.cjs
-node scripts/test-deck-builder.cjs
+npm ci --ignore-scripts
+npm test
 ```
 
 - [Pages and panels](entry/src/main/ets/app/pages/) · [ArkWeb host](entry/src/main/ets/infra/web/) · [Local storage](entry/src/main/ets/infra/storage/)

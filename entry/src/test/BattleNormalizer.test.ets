@@ -1,17 +1,25 @@
 import { describe, it, expect } from '@ohos/hypium';
+import { ApiHougekiRaw, ApiNightBattleDataRaw, ApiReqMapNextDataRaw } from '../main/ets/domain/models/api/battle';
+import { ApiBattleResultRaw } from '../main/ets/domain/models/api/battle_result';
+import { ApiResponse } from '../main/ets/domain/models/common';
 import { normalizeBattleSegment } from '../main/ets/domain/models/normalizer/battle';
 import { normalizeBattleResult } from '../main/ets/domain/models/normalizer/battle_result';
 import { battleDropLabel } from '../main/ets/features/panel/battleDrop';
 import { clearGameState, recordUseItemDrop, updateUseItemMasterNames, updateUseItems } from '../main/ets/features/state/game_state';
-import { predictEnemyNightFleet } from '../main/ets/features/state/enemy_night_fleet';
+import { EnemyNightFleetShipStatus, predictEnemyNightFleet } from '../main/ets/features/state/enemy_night_fleet';
 import { BattleSimulator } from '../main/ets/features/simulator/core';
+import { RawFleetShip } from '../main/ets/features/simulator/type';
+
+interface CombinedNightData extends ApiNightBattleDataRaw {
+  api_active_deck: number[];
+}
 
 export default function battleNormalizerTest() {
   describe('battleNormalizer', () => {
     it('shows seasonal drops after the ship and also when no ship drops', 0, () => {
       clearGameState();
       updateUseItemMasterNames([{ id: 68, name: '秋刀魚' }, { id: 85, name: 'お米' }]);
-      const raw = {
+      const raw: ApiBattleResultRaw = {
         api_win_rank: 'S', api_get_exp: 0, api_get_base_exp: 0, api_get_ship_exp: [], api_get_exp_lvup: [],
         api_enemy_info: { api_level: '', api_rank: '', api_deck_name: '' },
         api_get_ship: { api_ship_id: 9, api_ship_name: '吹雪', api_ship_type: '駆逐艦', api_ship_getmes: '' },
@@ -37,7 +45,8 @@ export default function battleNormalizerTest() {
     });
 
     it('normalizes base air raid air state and damage', 0, () => {
-      const raw: any = {
+      const raw: ApiResponse<ApiReqMapNextDataRaw> = {
+        api_result: 1, api_result_msg: '成功',
         api_data: {
           api_destruction_battle: {
             api_f_nowhps: [200, 200, 200],
@@ -45,7 +54,12 @@ export default function battleNormalizerTest() {
             api_e_nowhps: [],
             api_e_maxhps: [],
             api_air_base_attack: {
+              api_base_id: 1,
+              api_plane_from: null,
+              api_squadron_plane: [],
+              api_stage_flag: [1, 0, 1],
               api_stage1: {
+                api_touch_plane: [-1, -1],
                 api_disp_seiku: 0,
                 api_f_count: 40,
                 api_f_lostcount: 4,
@@ -76,8 +90,8 @@ export default function battleNormalizerTest() {
     });
 
     it('predicts the enemy combined fleet night target', 0, () => {
-      const healthy = { hpAfter: 30, hpMax: 30, isTaiha: false, isChuuha: false };
-      const sunk = { hpAfter: 0, hpMax: 30, isTaiha: false, isChuuha: false };
+      const healthy: EnemyNightFleetShipStatus = { hpAfter: 30, hpMax: 30, isTaiha: false, isChuuha: false };
+      const sunk: EnemyNightFleetShipStatus = { hpAfter: 0, hpMax: 30, isTaiha: false, isChuuha: false };
 
       expect(predictEnemyNightFleet([healthy, healthy, healthy, healthy, healthy, healthy])).assertEqual('escort');
       expect(predictEnemyNightFleet([sunk, healthy, healthy])).assertEqual('main');
@@ -86,7 +100,8 @@ export default function battleNormalizerTest() {
     });
 
     it('normalizes legacy combined-night enemy damage onto the active escort', 0, () => {
-      const raw: any = {
+      const raw: ApiResponse<CombinedNightData> = {
+        api_result: 1, api_result_msg: '成功',
         api_data: {
           api_active_deck: [2, 1],
           api_f_nowhps: [60, 60, 60, 60, 60, 60],
@@ -134,7 +149,7 @@ export default function battleNormalizerTest() {
     });
 
     it('uses opening-night packet HP and applies legacy enemy damage in the simulator', 0, () => {
-      const staleShip = (id: number): any => ({
+      const staleShip = (id: number): RawFleetShip => ({
         api_ship_id: id,
         api_maxhp: 99,
         api_nowhp: 99,
@@ -166,7 +181,7 @@ export default function battleNormalizerTest() {
           api_df_list: [[7], [1]],
           api_damage: [[12], [5]],
           api_cl_list: [[1], [1]],
-        },
+        } as ApiHougekiRaw,
       });
 
       const prediction = simulator.getPrediction();

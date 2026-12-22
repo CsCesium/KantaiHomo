@@ -1,0 +1,150 @@
+name: HarmonyOS CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main, beta]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hap-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  checks:
+    name: Regression tests
+    if: github.event.deleted != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Check release tag, commit and notes
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=$(node -p "JSON.parse(require('node:fs').readFileSync('AppScope/app.json5', 'utf8')).app.versionName")
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag must match v$version from AppScope/app.json5"
+            exit 1
+          fi
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "::error::Release commits must be on main"
+            exit 1
+          }
+          grep -q '[^[:space:]]' "docs/releasenote/RELEASE_NOTES-$version.md" || {
+            echo "::error::Missing or empty release notes for $version"
+            exit 1
+          }
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+
+  build:
+    name: Hypium and release HAP
+    needs: checks
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/harmony-download
+          key: harmony-windows-x64-${{ hashFiles('scripts/ci/setup-harmony.sh') }}
+      - name: Install verified HarmonyOS CLI
+        shell: bash
+        run: bash scripts/ci/setup-harmony.sh
+
+      - name: Install HarmonyOS dependencies
+        run: |
+          Copy-Item build-profile.example.json5 build-profile.json5
+          npm.cmd config set "@ohos:registry" https://repo.harmonyos.com/npm/
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ohpm.bat install --all
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git diff --exit-code -- oh-package-lock.json5
+
+      - name: Run ArkTS local tests and check results
+        run: |
+          hvigorw.bat test -p module=entry -p coverage=false --no-daemon
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/ci/check-hypium.ps1
+
+      - name: Assemble unsigned release HAP
+        env:
+          BUILD_MODE: release
+        run: |
+          hvigorw.bat --mode module -p product=default -p module=entry@default -p buildMode=release assembleHap --no-daemon
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/ci/package-hap.ps1
+
+      - name: Generate SHA-256 and stage release notes
+        shell: bash
+        run: |
+          bash dist/generate-checksum.sh
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            cp "docs/releasenote/RELEASE_NOTES-${GITHUB_REF_NAME#v}.md" dist/RELEASE_NOTES.md
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-hap
+          path: |
+            dist/*.hap
+            dist/SHA256SUMS.txt
+            dist/RELEASE_NOTES.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-hap
+          digest-mismatch: error
+      - name: Verify release assets
+        shell: bash
+        run: |
+          test -s RELEASE_NOTES.md
+          hap="KanColleObserver-$GITHUB_REF_NAME-release-unsigned.hap"
+          test -s "$hap"
+          hash=$(sha256sum "$hap" | awk '{ print $1 }')
+          printf '%s  %s\n' "$hash" "$hap" | diff -u SHA256SUMS.txt -
+      - name: Publish the tested HAP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          commit=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag changed after the build started"
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "KanColleObserver $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md \
+            "KanColleObserver-$GITHUB_REF_NAME-release-unsigned.hap" SHA256SUMS.txt

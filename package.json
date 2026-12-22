@@ -1,0 +1,10 @@
+{
+  "name": "kancolle-observer-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test \"scripts/test-*.cjs\""
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
