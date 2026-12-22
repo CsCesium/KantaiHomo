@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { getSortieContext } from '../../../../domain/service/sortie';
-import { buildDeckExport, DeckChoice, deckExportChoices } from '../../../../features/panel/deckBuilder';
+import { buildDeckExport, DeckChoice, deckExportChoices, DeckExportTarget } from '../../../../features/panel/deckBuilder';
 import { getGameState, subscribeGameState } from '../../../../features/state';
 import { areaName } from './sortieLogModel';
 
@@ -12,6 +12,7 @@ const FLEET_TYPES = ['', '空母机动部队', '水上打击部队', '输送护�
 @ComponentV2
 export default struct DeckExportPage {
   @Event onClose: () => void;
+  @Local private target: DeckExportTarget = 'noro6';
   @Local private fleets: DeckChoice[] = [];
   @Local private selected: number[] = [];
   @Local private areas: number[] = [];
@@ -56,10 +57,11 @@ export default struct DeckExportPage {
     if (this.busy || !this.selected.length) return;
     this.error = '';
     this.busy = true;
+    const target = this.target;
     let content: string;
     try {
       const data = buildDeckExport(getGameState().getState(), this.selected, this.area,
-        getSortieContext()?.usedDamageControlUids);
+        getSortieContext()?.usedDamageControlUids, target);
       content = action === 'json' ? data.json : data.url;
     } catch (e) {
       this.error = (e as Error).message;
@@ -74,7 +76,7 @@ export default struct DeckExportPage {
         const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, content);
         await pasteboard.getSystemPasteboard().setData(data);
         this.getUIContext().getPromptAction().showToast({
-          message: action === 'json' ? '已复制 DeckBuilder JSON' : '已复制 noro6 链接',
+          message: action === 'json' ? '已复制 DeckBuilder JSON' : '已复制 ' + target + ' 链接',
         });
       }
     } catch (_e) {
@@ -82,6 +84,15 @@ export default struct DeckExportPage {
     } finally {
       this.busy = false;
     }
+  }
+
+  @Builder private TargetButton(target: DeckExportTarget): void {
+    Text(target).height(34).layoutWeight(1).textAlign(TextAlign.Center).fontSize(14)
+      .fontColor(this.target === target ? ACCENT : MUTED)
+      .fontWeight(this.target === target ? FontWeight.Medium : FontWeight.Normal)
+      .backgroundColor(this.target === target ? '#234455' : Color.Transparent).borderRadius(8)
+      .accessibilityText(target + (this.target === target ? '，已选中' : '，未选中'))
+      .onClick(() => { this.target = target; this.error = ''; })
   }
 
   @Builder private FleetRow(fleet: DeckChoice): void {
@@ -152,6 +163,10 @@ export default struct DeckExportPage {
           Button('×').width(36).height(36).fontSize(22).fontColor(MUTED).backgroundColor(Color.Transparent)
             .accessibilityText('关闭').onClick(() => this.onClose?.())
         }.height(46).width('100%')
+        Row({ space: 4 }) {
+          this.TargetButton('noro6')
+          this.TargetButton('Jervis')
+        }.width('100%').padding(3).borderRadius(10).backgroundColor('#101824').enabled(!this.busy)
         Scroll() {
           this.Options()
         }.width('100%').layoutWeight(1).align(Alignment.TopStart)
@@ -163,11 +178,11 @@ export default struct DeckExportPage {
             .onClick(() => { void this.send('json'); })
           Button('复制链接').fontSize(13).layoutWeight(1).fontColor(ACCENT).backgroundColor('#223A4A')
             .onClick(() => { void this.send('link'); })
-          Button('打开 noro6').fontSize(14).layoutWeight(1.25).fontColor('#10212C').backgroundColor(ACCENT)
+          Button('打开 ' + this.target).fontSize(14).layoutWeight(1.25).fontColor('#10212C').backgroundColor(ACCENT)
             .onClick(() => { void this.send('open'); })
         }.width('100%').padding({ top: 6 }).enabled(this.selected.length > 0 && !this.busy)
       }
-      .width('94%').height('92%').constraintSize({ maxWidth: 520, maxHeight: 486 })
+      .width('94%').height('92%').constraintSize({ maxWidth: 520, maxHeight: 526 })
       .padding({ left: 16, right: 16, top: 4, bottom: 14 }).borderRadius(18)
       .backgroundColor('#1A2130').onClick(() => {})
     }.width('100%').height('100%')

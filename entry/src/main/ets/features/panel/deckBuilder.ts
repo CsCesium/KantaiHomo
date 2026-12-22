@@ -3,6 +3,9 @@ import { isFullStrikingForce, STRIKING_FORCE_DECK_ID } from '../state/strikingFo
 import { isAircraftEquipType } from './panelConfig';
 
 const NORO6_URL = 'https://noro6.github.io/kc-web/';
+const JERVIS_URL = 'https://jervis.vercel.app/';
+export type DeckExportTarget = 'noro6' | 'Jervis';
+
 // 按编码后的 URL 长度切换，避免长查询串被浏览器或服务器截断。
 const QUERY_LIMIT = 2000;
 
@@ -84,6 +87,7 @@ function shipData(state: Readonly<GameState>, ship: ShipState, used?: ReadonlySe
 /** 只写出 DeckBuilder v4 的编成字段，保留原舰队、舰位、装备槽编号。 */
 export function buildDeckExport(
   state: Readonly<GameState>, deckIds: number[], areaId = 0, used?: ReadonlySet<number>,
+  target: DeckExportTarget = 'noro6',
 ): DeckExport {
   if (!deckIds.length) throw new Error('请至少选择一个舰队。');
   const data: Record<string, unknown> = { 'version': 4 };
@@ -124,8 +128,11 @@ export function buildDeckExport(
   }
 
   const json = JSON.stringify(data);
-  const query = NORO6_URL + '?predeck=' + encodeURIComponent(json);
-  const url = query.length <= QUERY_LIMIT ? query
-    : NORO6_URL + '#import:' + encodeURIComponent(JSON.stringify({ 'predeck': data }));
+  const base = target === 'Jervis' ? JERVIS_URL : NORO6_URL;
+  const query = base + '?predeck=' + encodeURIComponent(json);
+  // Jervis 只从查询参数读取 predeck，#import: 是 noro6 的扩展格式。
+  const url = target === 'noro6' && query.length > QUERY_LIMIT
+    ? NORO6_URL + '#import:' + encodeURIComponent(JSON.stringify({ 'predeck': data }))
+    : query;
   return { json, url };
 }
