@@ -80,6 +80,64 @@ test('long links round trip via the #import predeck object, with no query string
   assert.equal(solo.f2, undefined);
 });
 
+test('Jervis links preserve combined type, aircraft slots, upgrades and air bases', () => {
+  const state = fixture([6, 6]);
+  for (const ship of state.ships.values()) ship.mod = { luck: 5, hp: 2, asw: 3 };
+  state.lbases = [{ areaId: 6, baseId: 2, actionKind: 2, squadrons: [
+    { squadronId: 3, slotId: 71003, count: 9 },
+  ] }];
+  state.ships.get(910001).onslot[3] = 0;
+  for (const [i, type] of ['Single','CarrierTaskForce','SurfaceTaskForce','TransportEscort'].entries()) {
+    state.combinedFleetType = i;
+    const out = buildDeckExport(state, [1,2], 6, new Set([71004]), 'Jervis');
+    assert.equal(out.json, buildDeckExport(state, [1,2], 6, new Set([71004])).json);
+    const url = new URL(out.url);
+    assert.equal(url.origin, 'https://jervis.vercel.app');
+    assert.equal(url.hash, '');
+    const org = JSON.parse(url.searchParams.get('org'));
+    assert.equal(org.hq_level, 112);
+    assert.equal(org.org_type, type);
+    assert.deepEqual(org.f1.s1, { ship_id: 983, level: 118, luck_mod: 5, max_hp_mod: 2, asw_mod: 3,
+      g1: { gear_id: 553, stars: 5 }, g3: { gear_id: 122 }, g4: { gear_id: 144, stars: 10, exp: 120 }, ss4: 0 });
+    assert.equal(org.f2.s6.ss4, 18);
+    assert.deepEqual(org.a2, { mode: 'AirDefense', g3: { gear_id: 144, stars: 10, exp: 120 }, ss3: 9 });
+    assert.doesNotMatch(url.href, /private|88112233|910001|7100/);
+  }
+  const solo = buildDeckExport(state, [1], 0, undefined, 'Jervis');
+  assert.equal(JSON.parse(new URL(solo.url).searchParams.get('org')).org_type, 'Single');
+});
+
+test('Jervis keeps all seven positions, fifth item, extra slot and proficiency', () => {
+  const state = fixture([0,0,7]);
+  for (const ship of state.ships.values()) ship.mod = {};
+  const last = state.ships.get(910027);
+  last.slotCount = 5;
+  last.slots[4] = 71003;
+  state.slotItemAlvs.set(71003, 4);
+  const { url } = buildDeckExport(state, [3], 0, undefined, 'Jervis');
+  const org = JSON.parse(new URL(url).searchParams.get('org'));
+  assert.equal(org.f1, undefined);
+  assert.equal(org.sortie, 'f3');
+  assert.equal(org.f3.len, 7);
+  assert.equal(org.f3.s7.g5.exp, 55);
+  assert.equal(org.f3.s7.gx.gear_id, 42);
+  state.slotItemAlvs.set(71003, 0);
+  const zero = buildDeckExport(state, [3], 0, undefined, 'Jervis');
+  assert.equal(JSON.parse(new URL(zero.url).searchParams.get('org')).f3.s7.g5.exp, 0);
+});
+
+test('Jervis falls back to predeck when a ship lacks modernization data, even for long links', () => {
+  const state = fixture([6,6,6,6]);
+  state.ships.get(910001).mod = { luck: 2 };
+  const { url, json } = buildDeckExport(state, [1,2,3,4], 0, undefined, 'Jervis');
+  const parsed = new URL(url);
+  assert.equal(parsed.origin, 'https://jervis.vercel.app');
+  assert.ok(url.length > 2000);
+  assert.equal(parsed.searchParams.get('predeck'), json);
+  assert.equal(parsed.hash, '');
+  assert.ok(JSON.parse(json).f4.s6);
+});
+
 test('seven-ship striking force keeps f3, fifth slot, expansion and zero aircraft counts', () => {
   const state = fixture([1,0,7]);
   assert.deepEqual([...deckExportChoices(state).defaults], [3]);
@@ -165,10 +223,18 @@ test('panel opens externally only on request, and copies fresh JSON or URL witho
   assert.equal(new URL(copies[1].value).searchParams.get('predeck'), copies[0].value);
   await page.send('open');
   assert.deepEqual(links, [copies[1].value]);
+  page.target = 'Jervis';
+  await page.send('link');
+  assert.equal(copies.length, 3);
+  assert.equal(new URL(copies[2].value).hostname, 'jervis.vercel.app');
+  assert.equal(new URL(copies[2].value).searchParams.get('predeck'), copies[0].value);
+  assert.equal(links.length, 1);
+  await page.send('open');
+  assert.equal(links[1], copies[2].value);
   page.getUIContext = () => ({ getHostContext: () => ({ openLink: async () => { throw Error(); } }) });
   await page.send('open');
   assert.match(page.error, /复制/);
-  assert.equal(copies.length, 2);
+  assert.equal(copies.length, 3);
   assert.equal(page.busy, false);
   page.aboutToDisappear();
   assert.equal(listener, null);

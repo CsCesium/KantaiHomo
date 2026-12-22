@@ -1,6 +1,7 @@
 // ==================== 状态类型定义 ====================
 
 import type { AerialCombatInfo, LbasWaveInfo } from '../../domain/models/struct/battle';
+import type { Ship } from '../../domain/models/struct/ship';
 
 /** 提督快照（用于计算经验/战果变化） */
 export interface AdmiralSnapshot {
@@ -137,6 +138,8 @@ export interface ShipState {
   torpCur: number;
   /** 当前显示运值（来自 api_lucky[0]） */
   luckCur: number;
+  /** 近代化改修累计值（api_kyouka）。 */
+  mod?: Ship['mod'];
   /** 速力（api_soku：0=陸上、5=低速、10=高速、15=高速+、20=最速） */
   speed: number;
   /** 射程（api_leng：0=无、1=短、2=中、3=长、4=超长、5=超长+） */

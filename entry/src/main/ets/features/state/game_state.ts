@@ -655,6 +655,7 @@ class GameStateManager {
       evasionCur: ship.stats?.evasion?.current ?? 0,
       torpCur: ship.stats?.torpedo?.current ?? 0,
       luckCur: ship.stats?.luck?.current ?? 0,
+      mod: ship.mod,
       speed: ship.speed ?? 0,
       range: ship.range ?? 0,
       hpPercent,

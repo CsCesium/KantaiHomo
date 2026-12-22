@@ -172,6 +172,9 @@ export default struct DeckExportPage {
         }.width('100%').layoutWeight(1).align(Alignment.TopStart)
         if (this.error) {
           Text(this.error).width('100%').fontSize(13).fontColor('#FFAD95').padding({ bottom: 6 })
+        } else if (this.target === 'Jervis' && this.selected.length > 0 && !this.selected.includes(1)) {
+          Text('已保留舰队编号，请在 Jervis 切换到 F' + this.selected.join('、F') + ' 查看。')
+            .width('100%').fontSize(12).fontColor(MUTED).padding({ top: 4, bottom: 4 })
         }
         Row({ space: 8 }) {
           Button('复制 JSON').fontSize(13).layoutWeight(1).fontColor(ACCENT).backgroundColor('#223A4A')

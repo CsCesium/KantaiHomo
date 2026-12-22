@@ -4,10 +4,13 @@ import { isAircraftEquipType } from './panelConfig';
 
 const NORO6_URL = 'https://noro6.github.io/kc-web/';
 const JERVIS_URL = 'https://jervis.vercel.app/';
+const JERVIS_FLEET_TYPES = ['Single', 'CarrierTaskForce', 'SurfaceTaskForce', 'TransportEscort'];
+// 与 FleetHub 的 DeckBuilder 导入器一致，将熟练度档位换算为内部经验值。
+const JERVIS_EXP = [0, 10, 25, 40, 55, 70, 85, 120];
 export type DeckExportTarget = 'noro6' | 'Jervis';
 
-// 按编码后的 URL 长度切换，避免长查询串被浏览器或服务器截断。
-const QUERY_LIMIT = 2000;
+// noro6 支持长查询串改用 #import:，Jervis 只读取查询参数。
+const NORO6_QUERY_LIMIT = 2000;
 
 export interface DeckChoice {
   id: number;
@@ -84,7 +87,22 @@ function shipData(state: Readonly<GameState>, ship: ShipState, used?: ReadonlySe
   };
 }
 
-/** 只写出 DeckBuilder v4 的编成字段，保留原舰队、舰位、装备槽编号。 */
+/** FleetHub 的 org 格式将装备和搭载数平铺在舰船或基地上。 */
+function jervisItems(items: Record<string, DeckItem>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const key of Object.keys(items)) {
+    const slot = key.slice(1);
+    const item = items[key];
+    result['g' + slot] = {
+      'gear_id': item.id, 'stars': item.rf || undefined,
+      'exp': item.mas === undefined ? undefined : JERVIS_EXP[item.mas],
+    };
+    if (item.ac !== undefined && slot !== 'x') result['ss' + slot] = item.ac;
+  }
+  return result;
+}
+
+/** 两种链接共用舰位和装备解析，剪贴板 JSON 始终使用 DeckBuilder v4。 */
 export function buildDeckExport(
   state: Readonly<GameState>, deckIds: number[], areaId = 0, used?: ReadonlySet<number>,
   target: DeckExportTarget = 'noro6',
@@ -92,22 +110,40 @@ export function buildDeckExport(
   if (!deckIds.length) throw new Error('请至少选择一个舰队。');
   const data: Record<string, unknown> = { 'version': 4 };
   if (state.admiral && state.admiral.level > 0) data['hqlv'] = state.admiral.level;
+  const combined = deckIds.includes(1) && deckIds.includes(2) ? state.combinedFleetType : 0;
+  // Jervis 的 predeck 会忽略联合舰队类型和实际搭载量。优先通过 org 传递这些字段。
+  const org: Record<string, unknown> = {
+    'hq_level': data['hqlv'], 'org_type': JERVIS_FLEET_TYPES[combined], 'sortie': 'f' + Math.min(...deckIds),
+  };
+  let useOrg = target === 'Jervis';
   for (const id of deckIds) {
     const deck = state.decks.find(d => d.deckId === id);
     if (!deck || id < 1 || id > 4 || !deck.shipUids.some(uid => uid > 0)) {
       throw new Error('舰队编成已变化，请重新选择。');
     }
     const fleet: Record<string, unknown> = {};
-    if (id === 1 && deckIds.includes(2) && state.combinedFleetType > 0) {
-      fleet['t'] = state.combinedFleetType;
-    }
+    const orgFleet: Record<string, unknown> = {};
+    if (id === 1 && combined > 0) fleet['t'] = combined;
     deck.shipUids.slice(0, 7).forEach((uid, i) => {
       if (uid <= 0) return;
       const ship = state.ships.get(uid);
       if (!ship || ship.masterId <= 0) throw new Error('舰娘数据未同步，请返回母港后重试。');
-      fleet['s' + (i + 1)] = shipData(state, ship, used);
+      const key = 's' + (i + 1);
+      const entry = shipData(state, ship, used);
+      fleet[key] = entry;
+      // 缺少改修增量的快照改用 predeck，保留当前运、耐久和对潜的绝对值。
+      if (!ship.mod) useOrg = false;
+      if (useOrg && ship.mod) {
+        orgFleet[key] = {
+          'ship_id': entry.id, 'level': entry.lv, 'luck_mod': ship.mod.luck || undefined,
+          'max_hp_mod': ship.mod.hp || undefined, 'asw_mod': ship.mod.asw || undefined,
+          ...jervisItems(entry.items),
+        };
+        if (i === 6) orgFleet['len'] = 7;
+      }
     });
     data['f' + id] = fleet;
+    if (useOrg) org['f' + id] = orgFleet;
   }
 
   if (areaId > 0) {
@@ -122,16 +158,24 @@ export function buildDeckExport(
       if (!Object.keys(items).length) continue;
       const mode = base.actionKind === 1 || base.actionKind === 2 ? base.actionKind : 0;
       data['a' + base.baseId] = { 'mode': mode, 'items': items };
+      if (useOrg) {
+        org['a' + base.baseId] = {
+          'mode': mode === 2 ? 'AirDefense' : mode === 1 ? 'Sortie' : undefined,
+          ...jervisItems(items),
+        };
+      }
       hasBase = true;
     }
     if (!hasBase) throw new Error('该海域暂无陆航配置，请重新选择。');
   }
 
   const json = JSON.stringify(data);
+  if (useOrg) {
+    return { json, url: JERVIS_URL + '?org=' + encodeURIComponent(JSON.stringify(org)) };
+  }
   const base = target === 'Jervis' ? JERVIS_URL : NORO6_URL;
   const query = base + '?predeck=' + encodeURIComponent(json);
-  // Jervis 只从查询参数读取 predeck，#import: 是 noro6 的扩展格式。
-  const url = target === 'noro6' && query.length > QUERY_LIMIT
+  const url = target === 'noro6' && query.length > NORO6_QUERY_LIMIT
     ? NORO6_URL + '#import:' + encodeURIComponent(JSON.stringify({ 'predeck': data }))
     : query;
   return { json, url };
