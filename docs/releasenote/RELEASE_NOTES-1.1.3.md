@@ -24,7 +24,7 @@
 - 明石/野埼计时是本地估算，到点不代表服务器已结算恢复；默认提醒档位为明石 20 分钟、野埼 15/30 分钟。任务本地达标提示同样以游戏确认为准。
 - 本地立绘建议与原图尺寸一致；普通缓存清理不会删除魔改图片，同路径季节立绘也会被替换。
 
-完整记录见 [中文 ChangeLog](CHANGELOG.zh-CN.md)。数据与图标来源见 [README 致谢](README.zh-CN.md#数据来源与致谢)。
+完整记录见 [中文 ChangeLog](../../CHANGELOG.zh-CN.md)。数据与图标来源见 [README 致谢](../../README.zh-CN.md#数据来源与致谢)。
 
 ---
 
@@ -54,4 +54,4 @@ Compared with `v1.1.2`.
 - Harbor timers are local estimates, not confirmation of server-side recovery. Default stages are 20 minutes for Akashi and 15/30 minutes for Nozaki. Quest completion also remains subject to game confirmation.
 - Match custom artwork to the original dimensions. Ordinary cache clearing preserves overrides, which also replace seasonal artwork using the same path.
 
-See the [English changelog](CHANGELOG.md) and [source acknowledgements](README.md#data-sources-and-acknowledgements).
+See the [English changelog](../../CHANGELOG.md) and [source acknowledgements](../../README.md#data-sources-and-acknowledgements).

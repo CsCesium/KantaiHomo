@@ -2,9 +2,63 @@
 
 English | [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.1.5 - 2026-12-23
+
+Compared with `v1.1.4`. See the [release notes](docs/releasenote/RELEASE_NOTES-1.1.5.md#english).
+
+### Added
+
+- **Route prediction** covers 37 regular maps. It uses Fleet 1's ship types,
+  speed, equipment, and line of sight. Select a map stage or a route at a
+  choice node. Tap a node to inspect branching rules, cumulative probabilities,
+  and enemy fleets and formations recorded by KCNav / TsunDB. Icons distinguish node types.
+- **Resource logs** show starting and returning stock, later expenses, and net
+  changes by sortie. Filter by date range and map. Repair costs and fleet or
+  land-base resupply after returning to port count toward the relevant sortie.
+  Shipboard fuel and ammunition deficits appear separately to avoid double counting.
+  Charts show balances and changes between samples for eight resources.
+- **Fleet export** supports multiple fleets and optional land bases from one area.
+  Copy DeckBuilder v4 JSON or a link, or open noro6 or Jervis directly. Exports
+  preserve fleet numbers, seven-ship formations, expansion slots, improvement
+  stars, and proficiency. Native Jervis links also carry combined fleet type,
+  modernization bonuses, and current aircraft counts.
+- **Quest counters** can be adjusted locally with the plus and minus buttons
+  or by entering a number. Arsenal quests check recognized equipment requirements
+  against unlocked, unequipped items. Each item counts only once.
+- **Web shortcut blocking** is on by default. It covers F5, Ctrl+R, mouse back
+  and forward buttons, and common navigation and zoom shortcuts. Turn it off
+  under Settings → Interface. The toolbar refresh button remains available.
+
+### Changed
+
+- Equipment rows show total, equipped, and spare counts by model. Expand a row
+  to see counts by improvement level and the ships or bases using each item.
+  The list no longer displays equipment instance IDs.
+- Completed quests add a cyan glow around the quest button while preserving its
+  size and inactive text brightness. On tri-fold displays, the vertical toolbar
+  sits below the game on the left and the completion count is left-aligned.
+
+### Fixed
+
+- Battle preview and results now show a ship's recovered HP after damage control
+  activates. A repair team restores 20% of maximum HP, rounded down. A goddess
+  restores full HP. Multiple hits in one attack or torpedo salvo resolve together.
+- Damage control uses the expansion slot first, then regular slots in order.
+  Night battles, later nodes, and advance warnings account for gear already
+  consumed on the same sortie. New battle replays show when HP was restored.
+  Older records remain unchanged.
+
+### Scope
+
+- Route estimates use community rules and assume the fleet keeps advancing.
+  For combined fleets, the preview models Fleet 1 sailing alone. Branches with
+  undetermined probabilities are marked as unknown.
+- Per-sortie balances require inventory snapshots at departure and on return.
+  Older sorties without these snapshots cannot be reconstructed.
+
 ## 1.1.4 - 2026-12-18
 
-Compared with `v1.1.3`. See the [release notes](RELEASE_NOTES-1.1.4.md#english).
+Compared with `v1.1.3`. See the [release notes](docs/releasenote/RELEASE_NOTES-1.1.4.md#english).
 
 ### Fixed
 
@@ -42,7 +96,7 @@ Compared with `v1.1.3`. See the [release notes](RELEASE_NOTES-1.1.4.md#english).
 
 ## 1.1.3 - 2026-10-15
 
-Compared with `v1.1.2`.
+Compared with `v1.1.2`. See the [release notes](docs/releasenote/RELEASE_NOTES-1.1.3.md#english).
 
 ### Added
 

@@ -15,7 +15,7 @@ DMM 调整游戏入口后，部分设备会停在黑屏，或能进入母港却�
 - 修正**制空、索敌与运输量**计算，涉及制空状态边界、基地航空队防空加成、游击部队与联合舰队索敌，以及退避和 A 胜时的运输量。
 - 更新**排行榜战果分数**解析，兼容旧版数据格式。
 
-查看[完整中文更新日志](CHANGELOG.zh-CN.md)。
+查看[完整中文更新日志](../../CHANGELOG.zh-CN.md)。
 
 ---
 
@@ -46,4 +46,4 @@ refresh option (`页面刷新(F5)`) in the refresh menu.
   points after evacuations and A-rank victories.
 - **Rankings** — Updated score decoding while retaining support for older responses.
 
-See the [full English changelog](CHANGELOG.md).
+See the [full English changelog](../../CHANGELOG.md).

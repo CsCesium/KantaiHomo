@@ -1,175 +1,98 @@
-# KantaiHomo
+<p align="center">
+  <img src="entry/src/main/resources/phone-xxxldpi/media/icon.png" width="96" height="96" alt="KanColleObserver">
+</p>
 
-English | [简体中文](README.zh-CN.md) | [Changelog](CHANGELOG.md)
+<h1 align="center">KanColleObserver</h1>
 
-KanColleObserver(KCO) is a HarmonyOS native viewer and companion app for Kantai Collection
-(HTML5). It embeds the DMM game in ArkWeb and adds native panels, local
-persistence, reminders, calculators, and mobile input/layout fixes around the
-game.
+<p align="center">
+  Play Kantai Collection on HarmonyOS with fleet status, route planning, and sortie logs alongside the game.
+</p>
 
-This is an unofficial project and is not affiliated with DMM, C2, or KADOKAWA.
+<p align="center">
+  <a href="docs/releasenote/RELEASE_NOTES-1.1.5.md#english"><img src="https://img.shields.io/badge/version-v1.1.5-087e8b" alt="v1.1.5"></a>
+  <img src="https://img.shields.io/badge/HarmonyOS-6.1%20%7C%20API%2023-2463eb" alt="HarmonyOS 6.1 / API 23">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-458443" alt="MIT"></a>
+</p>
 
-## Current Scope
+<p align="center">
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
+  · <a href="https://github.com/CsCesium/KantaiHomo/releases">Downloads</a>
+  · <a href="CHANGELOG.md">Changelog</a>
+  · <a href="#build-from-source">Build</a>
+  · <a href="https://github.com/CsCesium/KantaiHomo/issues">Issues</a>
+</p>
 
-- HarmonyOS app for phone, tablet, and 2in1 devices.
-- Bundle name: `io.github.cesium.kchomo`.
-- [Version 1.1.4 release notes](RELEASE_NOTES-1.1.4.md)
-- Default game URL: `https://play.games.dmm.com/game/kancolle`.
-- Built with ArkTS, ArkWeb, Hvigor, and HarmonyOS SDK 6.x.
+**KanColleObserver (KCO)** is an unofficial KanColle browser for phones, tablets, and 2-in-1 devices. It runs the DMM game in ArkWeb, displays fleet, battle, and quest information in native panels, and keeps sortie records on your device.
+
+> **[What’s new in v1.1.5](docs/releasenote/RELEASE_NOTES-1.1.5.md#english)** · Plan routes, review resource costs, and export fleets from the toolbar. Battle previews now show recovered HP after damage control activates.
+
+## Quick start
+
+1. Get a HAP from [GitHub Releases](https://github.com/CsCesium/KantaiHomo/releases) or [build from source](#build-from-source). The v1.1.5 release package requires HarmonyOS 6.1 (API 23) or later. If the HAP is unsigned, sign it before installation.
+2. Open the app, sign in to DMM, and [start the game](https://play.games.dmm.com/game/kancolle). Fleet and resource panels populate when you reach port.
+3. Open **航线预测** (Route prediction) beside the sortie log in the toolbar menu. Pick a map and tap a node. After returning to port, open **资源日志 → 出击明细** to review the sortie’s balance.
 
 ## Features
 
-- Game launcher and WebView host with DMM login autofill, session persistence,
-  logout, cache controls, custom home URL, and custom user agent.
-- Support for both DMM game container domains. Temporary connection failures
-  on game entry pages trigger up to three retries after 2, 5, and 10 seconds.
-  You can stop retries or reload manually. Asset and API errors leave the game running.
-- Responsive game layout with portrait/landscape handling, game scale controls,
-  fleet state icons, combined-fleet main/escort switching, automatic striking-force
-  selection, bottom panel, and floating overlay.
-- Three-pane mode for fully unfolded tri-fold devices and sufficiently large
-  fullscreen landscape tablets: a 2:1 game/information layout with swappable
-  sides, independent game scaling, a single-column battle preview, and a
-  dashboard that cycles through expeditions, quests, and repairs.
-- Local game data pipeline: XHR/Fetch hooks parse game API responses, normalize
-  domain models, and persist ships, equipment, fleets, resources, quests,
-  expeditions, repairs, arsenal events, battles, maps, battle records, and
-  battle segments.
-- Live companion panels for fleet HP/status, equipment, resources, quests,
-  expedition checks, repair docks, land-based air corps, map gauges, air power,
-  aerial combat details, transport points, LoS, battle preview, battle result,
-  ship battle scenarios, and AACI detection.
-- Battle handling for normal and combined fleets, opening-night and night-to-day
-  combat, enemy combined-fleet night targeting, and land-base air-raid damage;
-  ship scenarios include carrier night air attacks and current damage-state effects.
-- Battle results and sortie logs show ship and item drops, including current
-  inventory counts when available. Results also highlight MVPs and heavily
-  damaged ships. Aircraft indicators show attacking aircraft after/before stage 2,
-  with separate friendly and enemy colors.
-- Information pages for ship, equipment, sortie logs, and equipment improvement
-  recipes, plus static data for expedition, equipment classification, and
-  expedition requirement rules.
-- Local quest formation checks for the first fleet and per-goal progress tracking
-  backed by 425 bundled quest definitions. Counters are saved per account,
-  support recurring resets, pause when a quest is stopped, and resume when accepted again.
-- Alerts for night battle prompts, sortie advance risk, practice/battle
-  result taiha warnings, expedition returns, repair completion, development,
-  construction, and equipment improvement results, with vibration, system
-  notification, and Toast modes.
-- Calendar-backed expedition return, practice refresh, monthly ranking settlement,
-  and EO medal reminders, with registration status, retry controls, an optional
-  important-event mode, and configurable event duration. The three time-point
-  reminder switches are disabled by default.
-- Akashi repair and Nozaki food-supply timers with selectable reminder stages:
-  repair at 20 minutes and food supply at 15/30/45 minutes. Timers indicate when
-  to return to port for settlement, with per-account state and an ongoing status notification.
-- Modernization result Toasts show stat gains and remaining improvement capacity,
-  with an independent toggle.
-- Persistent application mute preference, restored when the app restarts.
-- Resource cache for game image assets, optional audio caching, cache statistics,
-  and manual clearing.
-- [Custom ship artwork](entry/src/main/ets/features/shipMods/README.md): import
-  PNG/JPG/WebP images by ship form, resource type, and normal/damaged state;
-  preview, replace, or delete local overrides. Enable the default-off setting
-  and refresh the game to reload already loaded textures.
-- Optional WebView injections for touch hover, two-finger wheel, FPS display,
-  ticker RAF, and Pixi rendering compatibility patches.
+| At a glance | What you can do |
+| --- | --- |
+| Sortie planning | Check air power, line of sight, transport points, anti-air cut-ins, and land bases. Model Fleet 1 sailing alone on 37 regular maps and inspect branch probabilities and enemy fleets. |
+| Fleet export | Open multiple fleets and optional land bases in [noro6](https://noro6.github.io/kc-web/) or [Jervis](https://jervis.vercel.app/). Copy a link or DeckBuilder v4 JSON. |
+| Battles | Preview normal and combined fleet battles, day and night phases, air raids, and damage control. Check critical damage warnings, main and escort MVPs, aircraft losses, and drops. |
+| Sortie history | Filter records by date and map. Track repairs and fleet or land-base resupply after each sortie, and chart eight resources over time. |
+| Port | Expand equipment by model to see improvement levels and holders. Check expedition requirements, quest formations, and spare equipment for arsenal quests. Adjust quest counters locally. |
+| Reminders | Track expeditions, repairs, practice resets, monthly ranking deadlines, and EO medals. Set timers for Akashi repairs and Nozaki food supply. |
+| Layout and input | Rotate, zoom, use floating panels, or enable touch hover and two-finger scrolling. Swap the game and dashboard on unfolded tri-fold phones and large landscape tablets. |
 
-## Project Layout
+<details>
+<summary><strong>Settings and data notes</strong></summary>
 
-```text
-entry/src/main/ets/app/pages/        UI pages and game-facing panels
-entry/src/main/ets/infra/web/        ArkWeb host, bridge, and injection modules
-entry/src/main/ets/features/router/  API event routing and persistence handlers
-entry/src/main/ets/features/parsers/ Game API parsing pipelines
-entry/src/main/ets/domain/           Domain models, events, and services
-entry/src/main/ets/infra/storage/    KV, database, migrations, and DAOs
-entry/src/main/ets/features/alerts/  Reminder and notification system
-entry/src/main/ets/features/calc/    Air power, LoS, TP, AACI, damage, and rate calculators
-entry/src/main/ets/features/expedition/ Expedition requirement checking
-entry/src/main/ets/features/quests/  Quest formation checks and progress tracking
-entry/src/main/ets/features/shipMods/ Local ship artwork management and interception
-entry/src/main/resources/rawfile/    Static data, ship avatars, and icons
-```
+- **Navigation.** F5, Ctrl+R, and mouse back and forward buttons are blocked by default. Use the toolbar to refresh or disable shortcut blocking under Settings → Interface. Reopen the game to apply some web settings.
+- **Sign-in and cache.** Configure DMM autofill, saved sessions, the home page, and the user agent. Temporary connection failures at game entry trigger retries after 2, 5, and 10 seconds. You can stop retries and manage image and optional audio caches.
+- **Local records.** Local counters are stored per account. `≈` marks an estimate. 🆗 indicates that a local fleet or equipment check passed. The game determines completion. Sortie balances require inventory snapshots at departure and return.
+- **Calendar.** Grant calendar read/write access and register reminders in Settings. Events remain after exit. System settings control alerts and vibration. Practice reminders cover the rest of the current day in Beijing time. Open the app again the next day to renew them. Monthly reminders cover the next 11 cycles.
+- **Harbor timers.** Akashi’s repair timer runs for 20 minutes. Nozaki’s supply reminders are available at 15, 30, and 45 minutes. Estimates use the observed fleet. Return to port to check recovery.
+- **[Custom artwork](entry/src/main/ets/features/shipMods/README.md).** Import PNG, JPG, or WebP files by ship form, resource type, and damage state. Enable overrides and refresh the game. Clearing the regular cache preserves your custom files.
 
-## Build
+</details>
 
-Prerequisites:
+## Build from source
 
-- DevEco Studio with HarmonyOS SDK 6.x.
-- `ohpm` and `hvigor` available from DevEco Studio or your PATH.
-- A local signing configuration for device installation.
+Open the repository root in DevEco Studio with HarmonyOS SDK 6.x installed. Create a local `build-profile.json5` from [the example](build-profile.example.json5), select your SDK, and configure signing in the IDE. To match the v1.1.5 package, set both the target and compatible SDK versions to `6.1.0(23)`. Keep signing files and passwords local.
+
+Add DevEco Studio’s `ohpm` and `hvigorw` to PATH and run these commands from the repository root.
 
 ```powershell
-cd app
 ohpm install
-hvigor build --mode debug
+hvigorw --mode module -p product=default -p module=entry@default -p buildMode=release assembleHap
 ```
 
-For a release build:
+The HAP is written to `entry/build/default/outputs/default/` with bundle ID `io.github.cesium.kchomo`. For a debug build, change `buildMode=release` to `buildMode=debug`.
+
+<details>
+<summary><strong>Tests and code navigation</strong></summary>
+
+Run the regression tests in [scripts](scripts/) with Node.js. The examples below require a resolvable `typescript` package. You can also pass its absolute module path as the first argument after the script name.
 
 ```powershell
-hvigor build --mode release
+node scripts/test-route-prediction.cjs
+node scripts/test-resource-log.cjs
+node scripts/test-deck-builder.cjs
 ```
 
-Use `build-profile.example.json5` as a template or let DevEco Studio generate
-local signing data. Keep machine-specific signing paths and passwords in your
-local build profile.
+- [Pages and panels](entry/src/main/ets/app/pages/) · [ArkWeb host](entry/src/main/ets/infra/web/) · [Local storage](entry/src/main/ets/infra/storage/)
+- [Battle prediction](docs/battleprediction.md) · [Data pipeline](docs/memory-state-pipeline.md) · [Routing rules](entry/src/main/ets/features/routePrediction/)
+- [Quest tracking](entry/src/main/ets/features/quests/README.md) · [Reminders](entry/src/main/ets/features/alerts/README.md) · [Release notes archive](docs/releasenote/)
 
-## Tests
+</details>
 
-```powershell
-hvigor test --type unit
-hvigor test --type ohos
-```
+## Data sources and acknowledgements
 
-## Data Sources And Acknowledgements
+- **Quests.** The 425 definitions come from [poi](https://github.com/poooi/poi)’s `assets/data/fcd/questgoal.json`, snapshot `2026/09/15/02`. Counting and progress reconciliation also draw on poi. The app includes the [MIT license and copyright notice](entry/src/main/resources/rawfile/data/quest_goals.LICENSE.txt). Nationality mappings reference [ElectronicObserver’s ship classes](https://github.com/ElectronicObserverEN/ElectronicObserver/blob/master/ElectronicObserver.Core/Types/ShipClass.cs). Users contributed formation requirements.
+- **Routes.** [Map and enemy fleet data](scripts/update-route-data.mjs) come from [KCNav / TsunDB](https://tsunkit.net/). Route probabilities assume continuous advancement. Actual paths can vary.
+- **Equipment.** Bundled improvement data comes from [akashi-list.me](https://akashi-list.me/). The updater also supports the [ElectronicObserverEN/Data](https://github.com/ElectronicObserverEN/Data) improvement table.
+- **Icons.** The battle panel uses Microsoft's Windows 8.0 Airplane artwork from EmojiAll. See the [source notice](entry/src/main/resources/rawfile/icons/airplane_windows8.NOTICE.txt).
 
-- Quest goal data (`entry/src/main/resources/rawfile/data/quest_goals.json`) is
-  converted from [poi](https://github.com/poooi/poi)'s `assets/data/fcd/questgoal.json`,
-  snapshot `2026/09/15/02` with 425 definitions. Event counting, goal matching, and
-  progress reconciliation also reference poi. Thanks to the poi contributors;
-  the data's MIT copyright and license notice are bundled in
-  [quest_goals.LICENSE.txt](entry/src/main/resources/rawfile/data/quest_goals.LICENSE.txt).
-- Quest nationality mappings (`quest_nations.json`) were checked against
-  [ElectronicObserver's ShipClass definitions](https://github.com/ElectronicObserverEN/ElectronicObserver/blob/master/ElectronicObserver.Core/Types/ShipClass.cs).
-  Formation requirements (`quest_req.json`) are a user-provided table. See the
-  [quest tracking documentation](entry/src/main/ets/features/quests/README.md)
-  for coverage, update commands, and limitations; bundled rules need no runtime download.
-- Equipment improvement data (`entry/src/main/resources/rawfile/data/improvement.json`) is generated from external KanColle improvement datasets. The packaged data currently declares [akashi-list.me](https://akashi-list.me/) as its source; the updater script can also fetch [ElectronicObserverEN/Data](https://github.com/ElectronicObserverEN/Data)'s `EquipmentUpgrades.json`, which is wiki-derived and maintained by the ElectronicObserver project.
-- The battle aircraft icon uses Microsoft's Windows 8.0 Airplane artwork,
-  sourced from EmojiAll. See the bundled [source notice](entry/src/main/resources/rawfile/icons/airplane_windows8.NOTICE.txt);
-  the artwork remains attributed to Microsoft and is not described here as open-source data.
-- These data files are used only for in-app reference and calculation support. Original data, names, and related rights remain with their respective projects and rightsholders.
-- Project-maintained static rule files, such as equipment classification and expedition requirement data, live under `entry/src/main/resources/rawfile/data/`.
+## License
 
-## Notes
-
-- Notifications and reminders require HarmonyOS notification/reminder
-  permissions. The app requests network, network status, background running,
-  reminder publishing, and vibration permissions.
-- New background reminders require calendar read/write permission. Use Settings
-  to authorize and register events in the app's dedicated calendar. Sounds,
-  vibration, and delivery depend on the system calendar settings; important-event
-  mode is off by default, and event duration defaults to 30 minutes (15-360 configurable).
-- The `dist/` directory may contain unsigned HAP artifacts and `SHA256SUMS.txt`.
-  Sign or install them according to your device policy.
-- From `app`, run `bash dist/generate-checksum.sh` to generate checksums for the
-  single top-level HAP in `dist`; pass its filename when multiple HAPs are present.
-- Quest formation indicators only check the first fleet's formation. They do not
-  confirm map, equipment, or completion requirements. `≈` marks estimated progress
-  when earlier or other-device activity is unknown; completion is determined by the game.
-- Registered calendar events remain after app exit; existing agent reminders are
-  retained until their normal cancellation conditions apply. Practice reminders
-  register only the remaining occurrences on the current Beijing calendar day;
-  run the app the next day to register that day's reminders. Monthly reminders
-  cover a rolling 11-month window. Reopen after a device timezone change to recalibrate.
-- Harbor timers estimate from observed fleet state; they do not update ship HP or
-  morale and do not confirm server-side recovery. Repair reminders default to
-  20 minutes and food-supply reminders to 15/30 minutes; changing selections
-  does not reset the current timer.
-- Custom artwork stays on the device and survives ordinary resource-cache clearing.
-  Use images matching the original dimensions; overrides also affect seasonal
-  artwork served from the same resource path.
-- Some settings, especially WebView injection toggles, apply after re-entering
-  the game page.
+The code is available under the [MIT License](LICENSE). Third-party data, names, and artwork belong to their respective owners. This project has no affiliation with DMM, C2, or KADOKAWA.
