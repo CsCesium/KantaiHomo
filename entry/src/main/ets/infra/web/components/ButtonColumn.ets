@@ -18,6 +18,7 @@ export default struct LeftButtonColumn {
   @Event onOpenSortieLog: () => void;
   @Event onOpenRoutePrediction: () => void;
   @Event onOpenResourceLog: () => void;
+  @Event onOpenDeckExport: () => void;
   @Param lrMode: 'portraitFit' | 'landscapeWithDashboard' = 'landscapeWithDashboard';
   @Param rotateEnabled: boolean = true;
   @Param panelActive: boolean = false;
@@ -145,6 +146,7 @@ export default struct LeftButtonColumn {
       { value: '航线预测', action: () => this.onOpenRoutePrediction?.() },
       { value: '出击日志', action: () => this.onOpenSortieLog?.() },
       { value: '资源日志', action: () => this.onOpenResourceLog?.() },
+      { value: '导出编成至 noro6', action: () => this.onOpenDeckExport?.() },
     ])
   }
 

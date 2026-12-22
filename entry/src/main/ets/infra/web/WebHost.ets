@@ -38,6 +38,7 @@ import RemodelInfoPage from "../../app/pages/components/info/RemodelInfoPage";
 import ShipInfoPage from "../../app/pages/components/info/ShipInfoPage";
 import SortieLogPage from "../../app/pages/components/info/SortieLogPage";
 import ResourceLogPage from "../../app/pages/components/info/ResourceLogPage";
+import DeckExportPage from "../../app/pages/components/info/DeckExportPage";
 import RoutePredictionPage from "../../app/pages/components/info/RoutePredictionPage";
 import { APP_STORAGE_SESSION_LOGOUT_REV } from "./session/logout";
 import { registerWebHostPageVisibleHandler } from "./pageVisibility";
@@ -151,6 +152,7 @@ export default struct WebHost {
   @State private remodelInfoVisible: boolean = false;
   @State private sortieLogVisible: boolean = false;
   @State private resourceLogVisible: boolean = false;
+  @State private deckExportVisible: boolean = false;
   @State private routePredictionVisible: boolean = false;
 
   private windowStatusCb?: (nextStatus: window.WindowStatusType) => void;
@@ -708,6 +710,7 @@ export default struct WebHost {
       this.expeditionInfoVisible ||
       this.sortieLogVisible ||
       this.routePredictionVisible ||
+      this.deckExportVisible ||
       this.resourceLogVisible;
   }
 
@@ -747,6 +750,11 @@ export default struct WebHost {
 
   private setResourceLogVisible(visible: boolean): void {
     this.resourceLogVisible = visible;
+    this.syncLauncherSwipeBlocked();
+  }
+
+  private setDeckExportVisible(visible: boolean): void {
+    this.deckExportVisible = visible;
     this.syncLauncherSwipeBlocked();
   }
 
@@ -1175,6 +1183,7 @@ export default struct WebHost {
               onOpenSortieLog: () => this.openSortieLog(),
               onOpenRoutePrediction: () => this.setRoutePredictionVisible(true),
               onOpenResourceLog: () => this.setResourceLogVisible(true),
+              onOpenDeckExport: () => this.setDeckExportVisible(true),
               lrMode: this.lrLayoutForced ? 'portraitFit' : 'landscapeWithDashboard',
               rotateEnabled: this.canToggleLrLayout(),
               panelActive: this.isFloatOverlayVisible(),
@@ -1266,6 +1275,7 @@ export default struct WebHost {
                 onOpenSortieLog: () => this.openSortieLog(),
                 onOpenRoutePrediction: () => this.setRoutePredictionVisible(true),
                 onOpenResourceLog: () => this.setResourceLogVisible(true),
+                onOpenDeckExport: () => this.setDeckExportVisible(true),
                 lrMode: this.lrLayoutForced ? 'portraitFit' : 'landscapeWithDashboard',
                 rotateEnabled: this.canToggleLrLayout(),
                 panelActive: this.isFloatOverlayVisible(),
@@ -1306,6 +1316,7 @@ export default struct WebHost {
               onOpenSortieLog: () => this.openSortieLog(),
               onOpenRoutePrediction: () => this.setRoutePredictionVisible(true),
               onOpenResourceLog: () => this.setResourceLogVisible(true),
+              onOpenDeckExport: () => this.setDeckExportVisible(true),
               lrMode: this.lrLayoutForced ? 'portraitFit' : 'landscapeWithDashboard',
               rotateEnabled: this.canToggleLrLayout(),
               panelActive: this.isFloatOverlayVisible(),
@@ -1385,6 +1396,11 @@ export default struct WebHost {
       }
       if (this.resourceLogVisible) {
         ResourceLogPage({ onClose: () => this.setResourceLogVisible(false) })
+          .width('100%')
+          .height('100%')
+      }
+      if (this.deckExportVisible) {
+        DeckExportPage({ onClose: () => this.setDeckExportVisible(false) })
           .width('100%')
           .height('100%')
       }
