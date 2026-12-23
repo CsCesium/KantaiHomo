@@ -21,6 +21,7 @@ function load(name) {
 
 const routes = path.join(root, 'ets/features/routePrediction');
 const { predictRoute } = load(path.join(routes, 'predict'));
+const { branchGuide } = load(path.join(routes, 'rules/guide'));
 const { RouteFleet } = load(path.join(routes, 'fleet'));
 const { ShipType } = load(path.join(root, 'ets/domain/models/enums/ship_type'));
 const atlas = JSON.parse(fs.readFileSync(path.join(root, 'resources/rawfile/data/routes.json'), 'utf8'));
@@ -95,30 +96,122 @@ test('reduced HQ correction applies only to the documented branch nodes', () => 
   assert.equal(predictRoute(map('3-5'), standard).edges.find(e => e.from === 'H' && e.to === 'J').probability, 1);
 });
 
-test('the overlay follows a fleet change, supports manual branches, and resets choices on map changes', async () => {
+function overlayHost(overrides = {}) {
   // Exercise the component lifecycle with a fake ArkUI host, not an API server.
   const source = fs.readFileSync(path.join(root, 'ets/app/pages/components/info/RoutePredictionPage.ets'), 'utf8');
-  const definition = source.slice(source.indexOf('export default struct'), source.indexOf('@Builder private Header'))
-    .replace('export default struct', 'class').replace(/@(Event|Local) /g, '') + '}';
+  const definition = source.slice(source.indexOf('let pendingMapSave'), source.indexOf('@Builder private Header'))
+    .replace('@ComponentV2', '').replace('export default struct', 'class').replace(/@(Event|Local) /g, '') + '}';
   const js = ts.transpileModule(definition, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-  let update;
-  let current = fleet('FBB FBB CV CL DD DD');
-  const data = { ...load(path.join(routes, 'display')), predictRoute,
+  const data = { ...load(path.join(routes, 'display')), predictRoute, branchGuide,
     util: { TextDecoder: { create: () => ({ decodeToString: value => value }) } },
     Scroller: class {}, getGameServerUrl: () => null, getCombinedFleetType: () => 0,
-    firstFleet: async () => current, getMapGauges: () => [{mapId: 56, gaugeNum: 3}],
-    subscribeGameState: fn => { update = fn; return () => { update = null; }; } };
-  const page = new Function(...Object.keys(data), js + ';return new RoutePredictionPage()')(...Object.values(data));
+    getActiveUserKey: () => 'default', kvGetString: async () => '', kvSet: async () => {},
+    firstFleet: async () => null, getMapGauges: () => [{mapId: 56, gaugeNum: 3}],
+    subscribeGameState: () => () => {}, ...overrides };
+  return new Function(...Object.keys(data), js + ';return RoutePredictionPage')(...Object.values(data));
+}
+
+async function openOverlay(Overlay = overlayHost()) {
+  const page = new Overlay();
   page.getUIContext = () => ({ getHostContext: () => ({
     resourceManager: { getRawFileContent: async () => JSON.stringify(atlas) },
   }) });
+  const loadPage = page.load.bind(page);
+  let loading;
+  page.load = () => (loading = loadPage());
   page.aboutToAppear();
-  await new Promise(resolve => setImmediate(resolve));
+  await loading;
+  assert.equal(page.error, '');
+  return page;
+}
+
+test('only the last selected map is restored per account, with the current unlock stage', async () => {
+  const saved = new Map();
+  let user = 'a';
+  const Overlay = overlayHost({
+    getActiveUserKey: () => user,
+    kvGetString: async key => saved.get(key) ?? '',
+    kvSet: async (key, value) => {
+      if (value === '5-1') await new Promise(resolve => setImmediate(resolve));
+      saved.set(key, value);
+    },
+  });
+  const first = await openOverlay(Overlay);
+  assert.equal(saved.size, 0);
+  first.pickMap(map('5-1'));
+  first.pickMap(map('5-6'));
+  first.setStage(1);
+  first.aboutToDisappear();
+  user = 'b';
+  const second = await openOverlay(Overlay);
+  assert.deepEqual([...saved.values()], ['5-6']);
+  assert.equal(second.current.id, '1-1');
+  second.pickMap(map('7-3'));
+  second.aboutToDisappear();
+  user = 'a';
+  const restored = await openOverlay(Overlay);
+  assert.equal(restored.area, 5);
+  assert.equal(restored.current.id, '5-6');
+  assert.equal(restored.stage, 4);
+  assert.equal(saved.size, 2);
+  restored.aboutToDisappear();
+});
+
+test('a missing map or unavailable preference store does not block route details', async () => {
+  for (const kvGetString of [async () => '9-9', async () => { throw Error('offline'); }]) {
+    const page = await openOverlay(overlayHost({ kvGetString }));
+    assert.equal(page.current.id, '1-1');
+    page.pickMap(map('7-3'));
+    page.select('C');
+    assert.match(page.guide, /全队≥5 → D/);
+    assert.doesNotMatch(page.guide, /去 I|→ I/);
+    page.setStage(2);
+    page.select('C');
+    assert.match(page.guide, /全队最速去 I/);
+    page.aboutToDisappear();
+  }
+});
+
+test('all visible automatic forks have guide text for every exit even without a fleet', () => {
+  const forks = new Set();
+  for (const m of atlas.maps) {
+    for (let stage = 1; stage <= m.breakpoints.length + 1; stage++) {
+      const layout = predictRoute(m, null, new Map(), stage);
+      for (const node of layout.nodes) {
+        const edges = layout.edges.filter(e => e.from === node.id);
+        const guide = branchGuide(m.id, stage, node, edges);
+        const key = m.id + '/' + node.id;
+        if (node.type === 91 || edges.length < 2) {
+          assert.equal(guide, '', key);
+          continue;
+        }
+        forks.add(key);
+        assert.ok(guide && !guide.includes('undefined'), key);
+        const mentioned = new Set(guide.match(/[A-Z]\d*/g));
+        for (const edge of edges) assert.ok(mentioned.has(edge.to), key + ' → ' + edge.to);
+      }
+    }
+  }
+  assert.equal(forks.size, 209);
+});
+
+test('the overlay follows a fleet change, supports manual branches, and resets choices on map changes', async () => {
+  let update;
+  let current = fleet('FBB FBB CV CL DD DD');
+  const page = await openOverlay(overlayHost({
+    firstFleet: async () => current,
+    subscribeGameState: fn => { update = fn; return () => { update = null; }; },
+  }));
   assert.equal(page.current.id, '1-1');
   page.openMap(map('4-5'));
   assert.deepEqual(page.pending, ['A', 'C']);
+  page.select('H');
+  assert.equal(page.detail.probability, 0);
+  assert.match(page.guide, /轻巡≥1、护卫＝2 且经过 F → T/);
+  assert.match(page.guide, /护卫＝驱逐＋海防/);
   for (const [from, to] of [['A','D'], ['C','F'], ['I','J']]) {
     page.select(from);
+    assert.equal(page.guide, '');
     page.choose(page.outgoing.find(e => e.to === to));
   }
   assert.deepEqual(page.pending, []);

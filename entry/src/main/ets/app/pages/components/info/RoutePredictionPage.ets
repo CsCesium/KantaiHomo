@@ -8,6 +8,9 @@ import { Encounter, Prediction, PredictedNode, PredictedEdge, RouteAtlas, RouteM
   SortiePath } from '../../../../features/routePrediction/model';
 import { fleetNames, nodeIcon, nodeType, probabilityText, stageFor } from '../../../../features/routePrediction/display';
 import { predictRoute } from '../../../../features/routePrediction/predict';
+import { branchGuide } from '../../../../features/routePrediction/rules/guide';
+import { getActiveUserKey } from '../../../../infra/storage/db';
+import { kvGetString, kvSet } from '../../../../infra/storage/kv';
 import { areaName } from './sortieLogModel';
 import RouteChart from './RouteChart';
 
@@ -17,6 +20,10 @@ const MAIN = '#EEF6FF';
 const MUTED = '#A5B9CD';
 const SURFACE = '#151E2C';
 const SEAS = [1, 2, 3, 4, 5, 6, 7];
+
+// An area change and a map tap can arrive back to back. Finish these writes
+// in order, including when the page is closed and immediately reopened.
+let pendingMapSave: Promise<void> = Promise.resolve();
 
 @ComponentV2
 export default struct RoutePredictionPage {
@@ -34,6 +41,7 @@ export default struct RoutePredictionPage {
   @Local private pending: string[] = [];
   @Local private detail: PredictedNode | null = null;
   @Local private outgoing: PredictedEdge[] = [];
+  @Local private guide: string = '';
   @Local private encounters: number = 0;
   private atlas: RouteAtlas | null = null;
   private choices: Map<string, string> = new Map();
@@ -64,7 +72,10 @@ export default struct RoutePredictionPage {
       if (!this.unsubscribe) return;
       this.atlas = JSON.parse(util.TextDecoder.create('utf-8').decodeToString(data)) as RouteAtlas;
       await this.refresh();
-      this.openMap(this.atlas.maps[0]);
+      await pendingMapSave;
+      const saved = await kvGetString(this.mapPreference()).catch(() => '');
+      if (!this.unsubscribe) return;
+      this.openMap(this.atlas.maps.find(m => m.id === saved) ?? this.atlas.maps[0]);
     } catch (_e) {
       this.error = '航线数据读取失败';
     }
@@ -75,6 +86,18 @@ export default struct RoutePredictionPage {
     this.combined = getCombinedFleetType() > 0;
     this.fleet = await firstFleet();
     if (this.current) this.recalculate(this.selected);
+  }
+
+  private mapPreference(): string {
+    return 'routePrediction.lastMap.' + getActiveUserKey();
+  }
+
+  private pickMap(map: RouteMap): void {
+    this.openMap(map);
+    const key = this.mapPreference();
+    pendingMapSave = pendingMapSave.then(() => kvSet(key, map.id)).catch(() => {
+      console.warn('[RoutePrediction] Failed to save map selection');
+    });
   }
 
   private openMap(map: RouteMap): void {
@@ -94,6 +117,7 @@ export default struct RoutePredictionPage {
     this.selected = id;
     this.detail = this.prediction.nodes.find(n => n.id === id) ?? null;
     this.outgoing = this.prediction.edges.filter(e => e.from === id);
+    this.guide = branchGuide(this.current?.id ?? '', this.stage, this.detail, this.outgoing);
     this.encounters = this.detail?.enemies.reduce((sum: number, e: Encounter) => sum + e.count, 0) ?? 0;
     if (this.wide) this.detailsScroll.scrollEdge(Edge.Top);
   }
@@ -125,7 +149,7 @@ export default struct RoutePredictionPage {
           .backgroundColor('#1C3241')
           .onSelect((index: number) => {
             const next = this.atlas?.maps.find(m => m.id.startsWith(String(index + 1) + '-'));
-            if (next) this.openMap(next);
+            if (next) this.pickMap(next);
           })
       }
       Button('×').fontSize(22).fontColor(MUTED).width(40).height(40).backgroundColor(Color.Transparent)
@@ -140,7 +164,7 @@ export default struct RoutePredictionPage {
           .fontColor(this.current?.id === m.id ? '#0B2737' : MUTED)
           .backgroundColor(this.current?.id === m.id ? ACCENT : SURFACE)
           .textAlign(TextAlign.Center).borderRadius(7)
-          .onClick(() => this.openMap(m))
+          .onClick(() => this.pickMap(m))
       }, (m: RouteMap) => m.id)
     }.width('100%')
     if (this.current && this.current.breakpoints.length > 0) {
@@ -248,6 +272,12 @@ export default struct RoutePredictionPage {
             Text('累计 ' + probabilityText(edge.probability)).fontColor(ACCENT).fontSize(13)
           }.width('100%')
         }, (e: PredictedEdge) => e.from + e.to + String(e.probability) + '/' + String(this.detail?.probability))
+      }
+      if (this.guide) {
+        Column({ space: 4 }) {
+          Text('带路规则 · 按顺序判定').fontColor(ACCENT).fontSize(12).width('100%')
+          Text(this.guide).fontSize(11).lineHeight(17).fontColor('#C4D5E8').width('100%')
+        }.width('100%').padding(9).borderRadius(8).backgroundColor('#0E1724')
       }
       Divider().color('#2D3B4D')
       Row() {
