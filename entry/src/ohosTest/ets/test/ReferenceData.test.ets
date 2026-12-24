@@ -3,7 +3,9 @@ import { abilityDelegatorRegistry } from '@kit.TestKit';
 import fs from '@ohos.file.fs';
 import { setAppContext } from '../../../main/ets/infra/appContext';
 import { encode, replaceBytes } from '../../../main/ets/infra/referenceData';
-import { bundledQuests, loadRemodel } from '../../../main/ets/features/referenceData';
+import { bundledEquipment, bundledQuests, loadRemodel } from '../../../main/ets/features/referenceData';
+import { EquipmentIndex } from '../../../main/ets/features/panel/equipmentClassification';
+import type { EquipmentRules } from '../../../main/ets/features/panel/equipmentRules';
 import { validateQuestTables } from '../../../main/ets/features/quests/tables';
 import { QuestCounter } from '../../../main/ets/features/quests/counter';
 import { authenticate, checkCandidate } from '../../../main/ets/features/referenceData/manifest';
@@ -12,6 +14,27 @@ import { SIGNED_BETA_V1 } from './betaFixture';
 
 export default function referenceDataTest() {
   describe('ReferenceData', () => {
+    it('builds isolated equipment indexes and rejects conflicting resistance tiers', 0, async () => {
+      setAppContext(abilityDelegatorRegistry.getAbilityDelegator().getAppContext());
+      const rules = await bundledEquipment();
+      const baseline = new EquipmentIndex(rules);
+      expect(baseline.depthCharge(226)).assertTrue();
+      expect(baseline.depthCharge(44)).assertFalse();
+      expect(baseline.landAttack(319, 0, 0, '')).assertTrue();
+      expect(baseline.resistanceType(319, 0, 0, '')).assertEqual(1);
+      expect(baseline.resistanceType(561, 0, 0, '')).assertEqual(5);
+      const alternative = JSON.parse(JSON.stringify(rules)) as EquipmentRules;
+      alternative.equipmentGroups.depthCharge.includeMasterIds.push(9999);
+      const changed = new EquipmentIndex(alternative);
+      expect(changed.depthCharge(9999)).assertTrue();
+      expect(baseline.depthCharge(9999)).assertFalse();
+      alternative.equipmentGroups.antiAirResistanceType2.includeMasterIds.push(561);
+      let rejected = false;
+      try { new EquipmentIndex(alternative); } catch (_) { rejected = true; }
+      expect(rejected).assertTrue();
+      expect(changed.resistanceType(561, 0, 0, '')).assertEqual(5);
+    });
+
     it('loads all bundled quest tables and rejects an incomplete group', 0, async () => {
       setAppContext(abilityDelegatorRegistry.getAbilityDelegator().getAppContext());
       const tables = await bundledQuests();

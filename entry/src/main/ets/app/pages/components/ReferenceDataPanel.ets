@@ -1,7 +1,8 @@
 import {
   checkReferenceNow, observeReferenceData, referenceActivity, referenceFailed, referenceFeedback,
-  referenceStatus, ReferenceStatus, resumeReference, rollbackReference, setReferenceAutoUpdate,
+  referenceStatus, ReferenceStatus, SessionStatus, resumeReference, rollbackReference, setReferenceAutoUpdate,
 } from '../../../features/referenceData';
+import type { GroupName } from '../../../features/referenceData/manifest';
 
 function formatTime(time: number): string {
   if (!time) return '尚未检查';
@@ -53,12 +54,13 @@ export default struct ReferenceDataPanel {
     }
   }
 
-  private async switchSource(info: ReferenceStatus, quests: boolean = false): Promise<void> {
+  private async switchSource(info: ReferenceStatus, group: GroupName = 'remodel'): Promise<void> {
     if (this.activity) return;
-    const meta = quests ? info.quests.meta : info.meta;
-    const revision = quests ? info.quests.revision : info.revision;
+    const source = group === 'quests' ? info.quests : group === 'equipment' ? info.equipment : info;
+    const meta = source.meta;
+    const revision = source.revision;
     if (meta.canResume) {
-      await resumeReference(meta.skippedRevision, quests);
+      await resumeReference(meta.skippedRevision, group);
       return;
     }
     const previous = meta.previousRevision;
@@ -67,11 +69,12 @@ export default struct ReferenceDataPanel {
       const result = await this.getUIContext().getPromptAction().showDialog({
         title: '切换到' + (previous ? ' ' : '') + target + '？',
         message: `将跳过 r${revision}，直到你手动恢复或有更高版本。` +
-          (quests ? '任务资料在重启应用后切换，条件变化的目标将重新计数。' : '收藏不受影响。'),
+          (group === 'equipment' ? '装备分类在重启应用后切换。' :
+            group === 'quests' ? '任务资料在重启应用后切换，条件变化的目标将重新计数。' : '收藏不受影响。'),
         buttons: [{ text: '取消', color: '#8095A8' }, { text: '确认切换', color: '#E0AD7A' }],
       });
       if (result.index === 1 && this.unsubscribe && !this.activity) {
-        await rollbackReference(revision, previous, quests);
+        await rollbackReference(revision, previous, group);
       }
     } catch (_) {
       // Dismissing the confirmation leaves the active snapshot unchanged.
@@ -87,37 +90,46 @@ export default struct ReferenceDataPanel {
     }.width('100%')
   }
 
+  private sessionInfo(group: GroupName): SessionStatus {
+    return group === 'quests' ? this.info!.quests : this.info!.equipment;
+  }
+
   @Builder
-  private Quests() {
+  private SessionGroup(group: GroupName, title: string) {
     Row({ space: 10 }) {
       Column({ space: 4 }) {
-        Text('任务资料').fontSize(16).fontWeight(FontWeight.Medium).fontColor('#D3C3AC')
-        Text(`${this.info!.quests.count} 个任务  ·  ${this.info!.quests.formations} 个编成方案`)
+        Text(title).fontSize(16).fontWeight(FontWeight.Medium).fontColor('#D3C3AC')
+        Text(group === 'quests' ?
+          `${this.info!.quests.count} 个任务  ·  ${this.info!.quests.formations} 个编成方案` :
+          `${this.info!.equipment.count} 个分类  ·  规则 v${this.info!.equipment.version}`)
           .fontSize(12).fontColor('#8BA5B6')
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Text(this.info!.quests.source).fontSize(12).fontColor('#86CAC1')
+      Text(this.sessionInfo(group).source).fontSize(12).fontColor('#86CAC1')
         .backgroundColor('#132933').borderRadius(6)
         .padding({ left: 9, right: 9, top: 5, bottom: 5 })
     }.width('100%')
-    this.Detail('任务目标版本', () => this.info!.quests.version)
-    if (this.info!.quests.next) {
-      this.Detail('下次启动生效', () => this.info!.quests.next)
+    if (group === 'quests') {
+      this.Detail('任务目标版本', () => this.info!.quests.version)
     }
-    if (this.info!.quests.meta.skippedRevision) {
-      this.Detail('任务已跳过', () => 'Beta r' + this.info!.quests.meta.skippedRevision)
+    if (this.sessionInfo(group).next) {
+      this.Detail('下次启动生效', () => this.sessionInfo(group).next)
     }
-    if (this.info!.quests.meta.pendingRevision) {
-      this.Detail('任务下载待重试', () => 'Beta r' + this.info!.quests.meta.pendingRevision)
+    if (this.sessionInfo(group).meta.skippedRevision) {
+      this.Detail('已跳过', () => 'Beta r' + this.sessionInfo(group).meta.skippedRevision)
     }
-    if (this.info!.quests.meta.canResume ||
-      (this.info!.quests.revision && !this.info!.quests.meta.skippedRevision)) {
-      Button(this.info!.quests.meta.canResume ? '恢复任务资料 r' + this.info!.quests.meta.skippedRevision :
-        (this.info!.quests.meta.previousRevision ? '回退任务资料到 r' + this.info!.quests.meta.previousRevision :
-          '使用随包任务资料'), { type: ButtonType.Normal })
-        .id('reference-quest-switch').width('100%').height(38).borderRadius(8)
+    if (this.sessionInfo(group).meta.pendingRevision) {
+      this.Detail('下载待重试', () => 'Beta r' + this.sessionInfo(group).meta.pendingRevision)
+    }
+    if (this.sessionInfo(group).meta.canResume ||
+      (this.sessionInfo(group).revision && !this.sessionInfo(group).meta.skippedRevision)) {
+      Button(this.sessionInfo(group).meta.canResume ? '恢复' + title + ' r' + this.sessionInfo(group).meta.skippedRevision :
+        (this.sessionInfo(group).meta.previousRevision ? '回退' + title + '到 r' + this.sessionInfo(group).meta.previousRevision :
+          '使用随包' + title), { type: ButtonType.Normal })
+        .id(group === 'quests' ? 'reference-quest-switch' : 'reference-equipment-switch')
+        .width('100%').height(38).borderRadius(8)
         .fontSize(14).fontColor('#A3BACB').backgroundColor('#0E1820')
         .border({ width: 1, color: '#284459' }).enabled(!this.activity)
-        .onClick(() => { if (this.info) void this.switchSource(this.info, true); })
+        .onClick(() => { if (this.info) void this.switchSource(this.info, group); })
     }
   }
 
@@ -138,7 +150,9 @@ export default struct ReferenceDataPanel {
         .padding({ left: 9, right: 9, top: 5, bottom: 5 })
     }.width('100%')
     Divider().color('#1C3348')
-    this.Quests()
+    this.SessionGroup('quests', '任务资料')
+    Divider().color('#1C3348')
+    this.SessionGroup('equipment', '装备分类')
     Divider().color('#1C3348')
     Row({ space: 12 }) {
       Column({ space: 4 }) {

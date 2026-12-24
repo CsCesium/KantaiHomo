@@ -14,7 +14,7 @@ const version = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../AppScope/
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const cache = new Map();
 
-function compile(file, imports = {}) {
+function compile(file, imports = {}, probes = '') {
   if (!cache.has(file)) {
     const text = fs.readFileSync(path.join(main, 'ets', file + '.ts'), 'utf8');
     cache.set(file, ts.transpileModule(text, {
@@ -22,13 +22,16 @@ function compile(file, imports = {}) {
     }).outputText);
   }
   const exports = {};
-  vm.runInNewContext(cache.get(file), { exports, ArrayBuffer, Uint8Array, Date,
+  vm.runInNewContext(cache.get(file) + '\n' + probes, { exports, ArrayBuffer, Uint8Array, Date,
     require(name) { assert.ok(name in imports, 'Unexpected import ' + name); return imports[name]; },
   }, { filename: file + '.ts' });
   return exports;
 }
 
 const model = compile('domain/models/remodel');
+const equipmentRules = compile('features/panel/equipmentRules');
+const originalEquipment = require('../entry/src/main/resources/rawfile/data/equipment_classification.json');
+const panelModule = () => compile('features/panel/equipmentClassification', { './equipmentRules': equipmentRules });
 const base = 'https://cscesium.github.io/KantaiHomo-Resources-Pages/';
 const manifestUrl = base + 'channels/beta/v1/manifest.json';
 const keys = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -88,6 +91,11 @@ function harness(t) {
         if (!state.release) throw new Error('offline');
         const { bytes, hash, envelope } = state.release;
         const manifest = url === manifestUrl;
+        if (state.release.equipmentHash && url === base + 'objects/sha256/' + state.release.equipmentHash) {
+          assert.equal(options.maxLimit, state.release.rules.length);
+          const data = state.badEquipment || state.release.rules;
+          return { responseCode: 200, result: Uint8Array.from(data).buffer };
+        }
         if (state.release.questHash && url === base + 'objects/sha256/' + state.release.questHash) {
           assert.equal(options.maxLimit, state.release.tables.length);
           const data = state.badQuests || state.release.tables;
@@ -134,12 +142,12 @@ function harness(t) {
     '@ohos.net.http': { default: http }, '@ohos.security.cryptoFramework': { default: framework },
   });
   const deps = { '../../domain/models/remodel': model, '../../infra/referenceData': platform,
-    '../quests/tables': compile('features/quests/tables') };
+    '../quests/tables': compile('features/quests/tables'), '../panel/equipmentRules': equipmentRules };
   const manifest = compile('features/referenceData/manifest', deps);
   const store = compile('features/referenceData/store', { ...deps, './manifest': manifest });
   const preferences = new Map();
-  const openApp = () => compile('features/referenceData/index', {
-    ...deps, './store': store,
+  const openApp = (panel = panelModule()) => compile('features/referenceData/index', {
+    ...deps, './store': store, '../panel/equipmentClassification': panel,
     '../../infra/storage/kv': {
       async kvGetBool(key, fallback) { return preferences.get(key) ?? fallback; },
       async kvSet(key, value) {
@@ -539,14 +547,14 @@ test('one manifest, separate caches, session pinning and independent quest rollb
   state.release = questRelease(3, 2);
   await next.checkReferenceNow();
   assert.equal((await next.referenceStatus()).quests.meta.previousRevision, 2);
-  await next.rollbackReference(3, 2, true);
+  await next.rollbackReference(3, 2, 'quests');
   const held = openApp();
   await held.checkReferenceNow();
   assert.equal((await held.referenceStatus()).revision, 3);
   assert.equal((await held.referenceStatus()).quests.meta.skippedRevision, 3);
   assert.equal((await held.referenceStatus()).quests.revision, 2);
   state.release = null;
-  await held.resumeReference(3, true);
+  await held.resumeReference(3, 'quests');
   assert.equal((await held.referenceStatus()).quests.next, 'Beta r3');
   assert.equal((await openApp().referenceStatus()).quests.revision, 3);
 });
@@ -590,15 +598,138 @@ test('skipping the first quest version persists, and never changes the remodel s
   const { state, ui, openApp } = harness(t);
   state.release = questRelease(2);
   await ui.checkReferenceNow();
-  await ui.rollbackReference(2, 0, true);
+  await ui.rollbackReference(2, 0, 'quests');
   const app = openApp();
   await app.checkReferenceNow();
   const info = await app.referenceStatus();
   assert.equal(info.quests.revision, 0);
   assert.equal(info.quests.meta.canResume, true);
   assert.equal(info.revision, 2);
-  await app.resumeReference(2, true);
+  await app.resumeReference(2, 'quests');
   assert.equal((await openApp().referenceStatus()).quests.source, 'Beta r2');
+});
+
+function equipmentRelease(revision, edit = () => {}, editGroup = () => {}) {
+  const data = structuredClone(equipmentRules.bundledEquipmentRules(originalEquipment));
+  edit(data);
+  const rules = Buffer.from(JSON.stringify(data));
+  const equipmentHash = sha(rules);
+  const release = makeRelease(revision, 0, payload => {
+    const group = { schema: 1, requires: ['equipment.v1'], minVersionCode: version,
+      sourceVersion: String(data.version), objects: { classification: { bytes: rules.length, sha256: equipmentHash } } };
+    editGroup(group);
+    payload.groups.equipment = group;
+  });
+  return { ...release, rules, equipmentHash };
+}
+
+test('panel tags honor exclusions, distinct resistance tiers and atomic index replacement', () => {
+  const panel = panelModule();
+  const icons = compile('features/panel/panelConfig', { './equipmentClassification': panel });
+  const data = structuredClone(equipmentRules.bundledEquipmentRules(originalEquipment));
+  panel.installEquipmentClassification('a', data);
+  assert.match(icons.equipLabel(17, 15, 226), /17-2\.svg$/);
+  assert.match(icons.equipLabel(17, 15, 44), /17\.svg$/);
+  assert.match(icons.equipLabel(10, 11, 1), /10-11\.svg$/);
+  assert(panel.isLandAttackBomber(319));
+  assert.deepEqual([319, 100, 199, 323, 561, 44].map(id => panel.getAntiAirResistanceType(id)), [1,2,3,4,5,0]);
+  Object.assign(data.equipmentGroups.landAttackBomber, {
+    equipTypes: [7], iconIds: [8], excludeMasterIds: [888], nameIncludesAny: ['攻'], nameExcludesAny: ['除外'],
+  });
+  data.equipmentGroups.depthCharge.includeMasterIds = [44];
+  assert.equal(panel.isLandAttackBomber(777, 7), false);
+  panel.installEquipmentClassification('b', data);
+  assert(panel.isLandAttackBomber(777, 7));
+  assert(panel.isLandAttackBomber(777, 0, 8));
+  assert(panel.isLandAttackBomber(777, 0, 0, '攻撃'));
+  assert.equal(panel.isLandAttackBomber(888, 7), false);
+  assert.equal(panel.isLandAttackBomber(319, 7, 8, '除外'), false);
+  assert.equal(panel.isLandAttackBomber(0, 7), false);
+  data.equipmentGroups.antiAirResistanceType1.includeMasterIds.push(561);
+  assert.throws(() => panel.installEquipmentClassification('c', data), /Conflicting/);
+  assert.equal(panel.getAntiAirResistanceType(561), 5);
+  assert.match(icons.equipLabel(17, 15, 44), /17-2\.svg$/);
+  assert.match(icons.equipLabel(17, 15, 226), /17\.svg$/);
+  // Execute the actual combat predicates with opposite icon overrides. Do not export them in the app.
+  const battle = compile('features/calc/damage/scenario_builder', {
+    './damage_types': { DayAttackType: {} }, './attack_power': {}, './day_attack_rate': {}, './improvement_bonus': {},
+    '../rate/night_cutin_rate': { NightCutInType: {} }, '../rate/rate_types': {},
+    '../../../domain/models': { SlotItemEquipType: { DepthCharge: 15 } },
+  }, 'exports.narrow = isNarrowDepthCharge; exports.projector = isDepthChargeProjector;');
+  assert(battle.narrow({ masterId: 226, equipType: 15, name: '' }));
+  assert(battle.projector({ masterId: 44, equipType: 15, name: '' }));
+  assert.equal(battle.narrow({ masterId: 44, equipType: 15, name: '' }), false);
+});
+
+test('equipment activation waits for a cold start, reuses unchanged objects and permits independent rollback', async t => {
+  const { state, openApp } = harness(t);
+  const panel = panelModule();
+  const ui = openApp(panel);
+  state.release = makeRelease(1);
+  await ui.checkReferenceNow();
+  await ui.loadEquipmentClassification();
+  assert.equal((await ui.referenceStatus()).equipment.source, '随包');
+  assert.equal(panel.isDepthChargeIconMasterId(9001), false);
+  const add = data => { data.version++; data.equipmentGroups.depthCharge.includeMasterIds.push(9001); };
+  state.release = equipmentRelease(2, add);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.equal((await ui.referenceStatus()).equipment.next, 'Beta r2');
+  assert.equal(panel.isDepthChargeIconMasterId(9001), false);
+  assert.equal(state.requests.length, 4);
+  const changed = panelModule();
+  const next = openApp(changed);
+  await automaticCheck(next);
+  await next.loadEquipmentClassification();
+  assert(changed.isDepthChargeIconMasterId(9001));
+  assert.equal((await next.referenceStatus()).equipment.version, '3');
+  assert.equal(state.requests.length, 4);
+  state.release = equipmentRelease(3, add);
+  await next.checkReferenceNow();
+  assert.equal(state.requests.length, 5);
+  await next.rollbackReference(3, 0, 'equipment');
+  assert.equal((await next.referenceStatus()).equipment.next, '随包');
+  assert(changed.isDepthChargeIconMasterId(9001));
+  const held = openApp();
+  await held.checkReferenceNow();
+  const status = await held.referenceStatus();
+  assert.equal(status.revision, 3);
+  assert.equal(status.equipment.meta.skippedRevision, 3);
+  assert.equal(status.equipment.source, '随包');
+  state.release = null;
+  await held.resumeReference(3, 'equipment');
+  assert.equal((await openApp().referenceStatus()).equipment.source, 'Beta r3');
+});
+
+test('bad equipment payloads and incompatible capabilities do not replace or block other groups', async t => {
+  const { state, ui, openApp, dir } = harness(t);
+  state.release = equipmentRelease(2);
+  await ui.checkReferenceNow();
+  const first = state.release.equipmentHash;
+  for (const bad of [
+    equipmentRelease(3, d => delete d.equipmentGroups.landAttackBomber),
+    equipmentRelease(4, d => d.equipmentGroups.depthCharge.includeMasterIds.push(-1)),
+    equipmentRelease(5, undefined, g => g.requires = ['equipment.v2']),
+    equipmentRelease(6, undefined, g => g.sourceVersion = '98'),
+    equipmentRelease(7, undefined, g => g.objects.classification.bytes = 131073),
+  ]) {
+    state.release = bad;
+    await ui.checkReferenceNow();
+    assert(ui.referenceFailed());
+    assert.equal((await openApp().referenceStatus()).equipment.revision, 2);
+  }
+  assert.equal((await ui.referenceStatus()).revision, 7);
+  state.release = equipmentRelease(8, d => d.version++);
+  state.badEquipment = Buffer.from('bad');
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).equipment.meta.pendingRevision, 8);
+  state.badEquipment = null;
+  await ui.checkReferenceNow();
+  assert.equal((await ui.referenceStatus()).equipment.meta.previousRevision, 2);
+  fs.writeFileSync(path.join(dir, 'equipment/objects', state.release.equipmentHash), 'truncated');
+  assert.equal((await openApp().referenceStatus()).equipment.revision, 2);
+  fs.writeFileSync(path.join(dir, 'equipment/objects', first), 'truncated');
+  assert.equal((await openApp().referenceStatus()).equipment.source, '随包');
 });
 
 // Optional local interoperability check, using the exact payload from the sibling publisher.
@@ -609,17 +740,21 @@ if (process.env.KH_RESOURCE_REPO) {
     const { makePayload } = await fromRepo('manifest');
     const quests = await (await fromRepo('quests')).readQuests();
     const data = await (await fromRepo('remodel')).readRemodel();
-    const { objects: [bytes, tables], payload } = makePayload(data, 'beta', 2, Date.now(), quests);
+    const equipment = await (await fromRepo('equipment')).readEquipment();
+    const { objects: [bytes, tables, rules], payload } = makePayload(data, 'beta', 2, Date.now(), quests, equipment);
     const { state, ui, openApp } = harness(t);
-    state.release = { bytes, hash: sha(bytes), tables, questHash: sha(tables), envelope: Buffer.from(JSON.stringify({
+    state.release = { bytes, hash: sha(bytes), tables, questHash: sha(tables), rules, equipmentHash: sha(rules),
+      envelope: Buffer.from(JSON.stringify({
       keyId: 'beta-bd64ce495cc35418', payloadBase64: payload.toString('base64'),
       signatureBase64: crypto.sign('sha256', payload, keys.privateKey).toString('base64'),
     })) };
     await ui.checkReferenceNow();
     assert.equal(ui.referenceFailed(), false);
-    assert.equal(state.requests.length, 3);
+    assert.equal(state.requests.length, 4);
     const app = openApp();
     assert.equal((await app.referenceStatus()).quests.revision, 2);
+    assert.equal((await app.referenceStatus()).equipment.revision, 2);
+    assert.equal((await app.referenceStatus()).equipment.version, String(equipment.version));
     assert.equal(JSON.stringify(await app.loadQuestTables()), tables.toString());
   });
 }

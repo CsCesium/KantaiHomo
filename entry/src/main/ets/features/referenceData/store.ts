@@ -1,8 +1,10 @@
 import { ImprovementFile, natural } from '../../domain/models/remodel';
 import { download, encode, pruneObjects, readBytes, replaceBytes, utf8 } from '../../infra/referenceData';
 import type { QuestTables } from '../quests/tables';
+import type { EquipmentRules } from '../panel/equipmentRules';
+import type { ExpeditionTable } from '../expedition/expeditionRules';
 import { authenticate, BETA_ROOT, Channel, checkCandidate, Manifest, MANIFEST_URL, MAX_MANIFEST,
-  readChannel, selectGroup, verifyQuests, verifyTable } from './manifest';
+  GroupName, readChannel, selectGroup, verifyEquipment, verifyExpeditions, verifyQuests, verifyTable } from './manifest';
 
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
 const RETRY_DELAY = 5 * 60 * 1000;
@@ -38,7 +40,7 @@ async function fetchChannel(): Promise<Channel> {
 }
 
 class ReferenceStore<T> {
-  private name: string;
+  readonly name: GroupName;
   private verify: (manifest: Manifest, bytes: Uint8Array) => Promise<T>;
   private dir: string;
   private version: number;
@@ -52,7 +54,7 @@ class ReferenceStore<T> {
   private switching: boolean = false;
   private forceCheck: boolean = false;
 
-  constructor(filesDir: string, versionCode: number, name: string,
+  constructor(filesDir: string, versionCode: number, name: GroupName,
     verify: (manifest: Manifest, bytes: Uint8Array) => Promise<T>) {
     this.dir = filesDir + '/reference-data/beta/v1/' + (name === 'remodel' ? '' : name + '/');
     this.name = name;
@@ -206,7 +208,7 @@ class ReferenceStore<T> {
     await this.local;
     if (!this.forceCheck && Date.now() < this.nextCheck) return;
     const signed = await (channel ?? fetchChannel());
-    if (this.name === 'quests' && !signed.groups.quests && !this.floor) return;
+    if (this.name !== 'remodel' && signed.groups[this.name] === undefined && !this.floor) return;
     const candidate = selectGroup(signed, this.version, this.name);
     checkCandidate(candidate, this.floor, Date.now());
     if (!this.floor || candidate.revision > this.floor.revision) {
@@ -266,19 +268,35 @@ export class QuestStore extends ReferenceStore<QuestTables> {
   }
 }
 
-// Share one verified response. A failed group keeps its own snapshot and retry deadline.
-export async function refreshAll(remodel: RemodelStore, quests: QuestStore, force: boolean = false): Promise<void> {
-  const first = await remodel.trusted();
-  const second = await quests.trusted();
-  if (!force && !remodel.due() && (!(second || first?.groups.quests) || !quests.due())) return;
+export class EquipmentStore extends ReferenceStore<EquipmentRules> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'equipment', verifyEquipment);
+  }
+}
+
+export class ExpeditionStore extends ReferenceStore<ExpeditionTable> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'expeditions', verifyExpeditions);
+  }
+}
+
+interface Updatable {
+  trusted(): Promise<Manifest | null>;
+  due(): boolean;
+  refresh(force: boolean, channel: Promise<Channel>): Promise<void>;
+  readonly name: GroupName;
+}
+
+// Share one verified response. Missing optional groups on older channels must not trigger polling.
+export async function refreshAll(stores: Updatable[], force: boolean = false): Promise<void> {
+  const floors = await Promise.all(stores.map(store => store.trusted()));
+  if (!force && !stores.some(store => store.due() &&
+    (store.name === 'remodel' || floors.some(floor => !!floor?.groups[store.name])))) return;
   const channel = fetchChannel().then(signed => {
-    checkCandidate(signed, first, Date.now());
-    checkCandidate(signed, second, Date.now());
+    for (const floor of floors) checkCandidate(signed, floor, Date.now());
     return signed;
   });
-  const results = await Promise.all([
-    remodel.refresh(true, channel).then(() => true).catch(() => false),
-    quests.refresh(true, channel).then(() => true).catch(() => false),
-  ]);
+  const results = await Promise.all(stores.map(store =>
+    store.refresh(true, channel).then(() => true).catch(() => false)));
   if (!results.every(ok => ok)) throw new Error('Reference update incomplete');
 }

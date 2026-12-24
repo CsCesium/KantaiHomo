@@ -1,5 +1,5 @@
 // Run after npm ci. Reads the working tree without modifying resources or contacting a server.
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import ts from 'typescript';
@@ -34,7 +34,7 @@ dataset('improvement', d => d.equipment.length);
 const goals = dataset('quest_goals', d => d.quests.length).quests;
 const requirements = dataset('quest_req', d => d.length);
 const nations = dataset('quest_nations', d => Object.keys(d).length);
-const missions = dataset('expedition_req', d => d.length);
+const missions = dataset('expedition_req', d => d.missions.length).missions;
 dataset('equipment_classification', d => Object.keys(d.equipmentGroups).length);
 const { maps, names } = dataset('routes', d => d.maps.length);
 console.log('First migration candidates, bytes (gzip of compact JSON per file)');
@@ -49,7 +49,8 @@ console.log({
   nationClassMappings: Object.values(nations).flat().length,
   missionsWithSchemes: missions.filter(m => m.required_shiptype_schemes?.length).length,
   missionsWithBigSuccess: missions.filter(m => m.big_success != null).length,
-  expeditionConditionsFile: existsSync(join(raw, 'data/expedition_conditions.json')),
+  missionsWithMorale: missions.filter(m => m.morale_min > 0).length,
+  specialSuccess: missions.filter(m => m.big_success.kind !== 'normal').length,
   nodes: nodes.length, edges: sum(maps.map(m => m.edges.length)),
   encounters: sum(nodes.map(n => n.enemies.length)), enemyNames: Object.keys(names).length,
 });
@@ -66,7 +67,6 @@ for (const name of avatars.filter(name => !canonical.has(name))) {
 
 // Count explicit top-level tables, excluding branches, inline conditions and runtime state.
 const candidates = {
-  'expedition/expeditionCheck.ts': /^(MORALE_REQUIREMENTS|OVERDRUM_BIG_SUCCESS|FLAGSHIP_BIG_SUCCESS|KNOWN_COMPOSITION_SCHEMES)$/,
   'panel/shipCapabilityTags.ts': /_IDS$/,
   'calc/aaci/ship_helper.ts': /_IDS$/,
   'calc/aaci/aaci_types.ts': /^AACI_DATABASE$/,

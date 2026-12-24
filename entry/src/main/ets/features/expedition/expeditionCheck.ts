@@ -1,52 +1,8 @@
 import { SlotItemEquipType } from '../../domain/models/struct/slotitem';
 import type { GameState, ShipState } from '../state';
 
-export interface ExpeditionName {
-  jp?: string;
-  ko?: string;
-  en?: string;
-  scn?: string;
-  tcn?: string;
-}
-
-export interface ExpeditionRewardItem {
-  itemtype: number;
-  max_number: number;
-}
-
-export interface ExpeditionShiptypeRule {
-  shiptype: number[];
-  count: number;
-}
-
-export interface ExpeditionExtraRequirement {
-  firepower?: number;
-  aa?: number;
-  asw?: number;
-  los?: number;
-}
-
-export interface ExpeditionRequirement {
-  id: number;
-  code: string;
-  area: number;
-  name: ExpeditionName;
-  reward_fuel: number;
-  reward_bullet: number;
-  reward_steel: number;
-  reward_alum: number;
-  reward_items: ExpeditionRewardItem[];
-  flagship_lv: number;
-  fleet_lv: number;
-  flagship_shiptype: number;
-  ship_count: number;
-  drum_ship_count: number;
-  drum_count: number;
-  required_shiptypes: ExpeditionShiptypeRule[];
-  required_shiptype_schemes?: ExpeditionShiptypeRule[][];
-  required_extra: ExpeditionExtraRequirement;
-  big_success: object | null;
-}
+import type { ExpeditionRequirement, ExpeditionShiptypeRule } from './expeditionRules';
+export type { ExpeditionRequirement, ExpeditionShiptypeRule } from './expeditionRules';
 
 export interface ExpeditionFleetSummary {
   deckId: number;
@@ -100,28 +56,6 @@ const CVE_SHIPTYPE = 27;
 
 const KNOWN_AREAS: Set<number> = new Set([1, 2, 3, 4, 5, 7]);
 
-const MORALE_REQUIREMENTS: Record<number, number> = {
-  1: 28,
-  2: 13,
-  3: 22,
-  6: 1,
-};
-
-const OVERDRUM_BIG_SUCCESS: Record<number, { min: number; max: number }> = {
-  21: { min: 3, max: 4 },
-  24: { min: 0, max: 2 },
-  37: { min: 4, max: 5 },
-  38: { min: 8, max: 10 },
-  40: { min: 0, max: 4 },
-  44: { min: 6, max: 8 },
-  142: { min: 4, max: 6 },
-};
-
-const FLAGSHIP_BIG_SUCCESS: Set<number> = new Set([
-  101, 102, 103, 104, 105, 112, 113, 114, 115,
-  41, 43, 45, 46, 32, 131, 132, 133, 141,
-]);
-
 const CVE_NAME_PARTS: string[] = [
   '大鷹',
   '神鷹',
@@ -151,84 +85,6 @@ const SHIPTYPE_LABELS: Record<number, string> = {
   20: '潜母艦',
   21: '练巡',
   27: '护卫空母',
-};
-
-function r(shiptype: number[], count: number): ExpeditionShiptypeRule {
-  return { shiptype, count };
-}
-
-function s(...rules: ExpeditionShiptypeRule[]): ExpeditionShiptypeRule[] {
-  return rules;
-}
-
-const DE = [1];
-const DD = [2];
-const DD_OR_DE = [1, 2];
-const CL = [3];
-const CVL = [7];
-const CT = [21];
-const CVE = [27];
-
-const ESCORT_SPECIAL_2: ExpeditionShiptypeRule[][] = [
-  s(r(CL, 1), r(DD_OR_DE, 2)),
-  s(r(DD, 1), r(DE, 3)),
-  s(r(CL, 1), r(DE, 2)),
-  s(r(CT, 1), r(DE, 2)),
-  s(r(CVE, 1), r(DE, 2)),
-  s(r(CVE, 1), r(DD, 2)),
-];
-
-const KNOWN_COMPOSITION_SCHEMES: Record<number, ExpeditionShiptypeRule[][]> = {
-  4: ESCORT_SPECIAL_2,
-  5: ESCORT_SPECIAL_2,
-  9: ESCORT_SPECIAL_2,
-  42: ESCORT_SPECIAL_2,
-  102: [
-    s(r(CL, 1), r(DD_OR_DE, 3)),
-    s(r(CL, 1), r(DE, 2)),
-    s(r(DD, 1), r(DE, 3)),
-    s(r(CT, 1), r(DE, 2)),
-    s(r(CVE, 1), r(DD, 2)),
-    s(r(CVE, 1), r(DE, 2)),
-  ],
-  103: [
-    s(r(CL, 1), r(DD, 2)),
-    s(r(CL, 1), r(DE, 2)),
-    s(r(DD, 1), r(DE, 3)),
-    s(r(CT, 1), r(DE, 2)),
-    s(r(CVE, 1), r(DD, 2)),
-    s(r(CVE, 1), r(DE, 2)),
-  ],
-  104: [
-    s(r(CL, 1), r(DD, 3)),
-    s(r(CL, 1), r(DE, 2)),
-    s(r(DD, 1), r(DE, 3)),
-    s(r(CT, 1), r(DE, 2)),
-    s(r(CVE, 1), r(DD, 2)),
-    s(r(CVE, 1), r(DE, 2)),
-  ],
-  105: [
-    s(r(CL, 1), r(DD, 3)),
-    s(r(CL, 1), r(DE, 2)),
-    s(r(DD, 1), r(DE, 3)),
-    s(r(CT, 1), r(DE, 2)),
-    s(r(CVE, 1), r(DD, 2)),
-    s(r(CVE, 1), r(DE, 2)),
-  ],
-  43: [
-    s(r(CVE, 1), r(DD, 2)),
-    s(r(CVE, 1), r(DE, 2)),
-    s(r(CVL, 1), r(CL, 1), r(DD, 4)),
-    s(r(CVL, 1), r(CL, 1), r(DE, 2)),
-    s(r(CVL, 1), r(DD, 1), r(DE, 3)),
-    s(r(CVL, 1), r(CT, 1), r(DE, 2)),
-    s(r(CVL, 1), r(CVE, 1), r(DD, 2)),
-    s(r(CVL, 1), r(CVE, 1), r(DE, 2)),
-  ],
-  45: [
-    s(r(CVE, 1), r(DD_OR_DE, 4)),
-    s(r(CVL, 1), r(DD_OR_DE, 4)),
-  ],
 };
 
 function activeSlotUids(ship: ShipState): number[] {
@@ -363,8 +219,6 @@ function schemeMatches(
 }
 
 function compositionSchemes(req: ExpeditionRequirement): ExpeditionShiptypeRule[][] {
-  const knownSchemes = KNOWN_COMPOSITION_SCHEMES[req.id];
-  if (knownSchemes !== undefined) return knownSchemes;
   if (req.required_shiptype_schemes && req.required_shiptype_schemes.length > 0) {
     return req.required_shiptype_schemes;
   }
@@ -439,8 +293,8 @@ function evalBigSuccess(req: ExpeditionRequirement, summary: ExpeditionFleetSumm
     summary.allSparkled,
   );
 
-  const overdrum = OVERDRUM_BIG_SUCCESS[req.id];
-  if (overdrum !== undefined) {
+  if (req.big_success.kind === 'drum') {
+    const overdrum = req.big_success;
     let score = 0;
     if (summary.drumCount >= overdrum.max) {
       score = summary.sparkledCount * 15 + 40;
@@ -463,7 +317,7 @@ function evalBigSuccess(req: ExpeditionRequirement, summary: ExpeditionFleetSumm
     };
   }
 
-  if (FLAGSHIP_BIG_SUCCESS.has(req.id)) {
+  if (req.big_success.kind === 'flagship') {
     const score = summary.sparkledCount * 15 + 15
       + Math.floor(Math.sqrt(summary.flagshipLv) + summary.flagshipLv / 10);
     const rawRate = normalizedRate(score);
@@ -550,8 +404,7 @@ export function evaluateExpedition(
     }));
     const compositionOk = schemeChecks.some(check => check.ok);
     if (!compositionOk) {
-      const shortRules = (req.required_shiptypes?.length ?? 0) > 0 ? req.required_shiptypes : schemes[0];
-      missing.push(`编成${formatShiptypeRules(shortRules)}`);
+      missing.push(schemes.length > 1 ? `编成（${schemes.length} 种方案均未满足）` : `编成${formatShiptypeRules(schemes[0])}`);
     }
     items.push({ label: '舰队构成', ok: compositionOk, schemes: schemeChecks });
   }
@@ -565,7 +418,7 @@ export function evaluateExpedition(
   checkMinRequirement(missing, items, '对潜', '舰队对潜', summary.asw, extra.asw ?? 0);
   checkMinRequirement(missing, items, '索敌', '舰队索敌', summary.los, extra.los ?? 0);
 
-  const moraleReq = MORALE_REQUIREMENTS[req.id] ?? 0;
+  const moraleReq = req.morale_min;
   if (moraleReq > 0) {
     const lowMorale = ships.filter(ship => ship.cond < moraleReq).length;
     if (lowMorale > 0) missing.push(`士气${moraleReq}+`);
@@ -623,4 +476,40 @@ export function formatReward(req: ExpeditionRequirement): string {
   if (req.reward_steel > 0) resources.push(`钢${req.reward_steel}`);
   if (req.reward_alum > 0) resources.push(`铝${req.reward_alum}`);
   return resources.length > 0 ? resources.join(' ') : '无资源';
+}
+
+/** Both pages use the same alternatives. Ship-count and drum thresholds apply to every alternative. */
+export function expeditionConditionLines(req: ExpeditionRequirement): string[] {
+  const header = ['至少 ' + req.ship_count + ' 艘'];
+  if (req.flagship_shiptype) header.push('旗舰 ' + shiptypeLabel(req.flagship_shiptype));
+  if (req.flagship_lv) header.push('旗舰 Lv≥' + req.flagship_lv);
+  if (req.fleet_lv) header.push('总 Lv≥' + req.fleet_lv);
+  const lines = [header.join(' · ')];
+  const schemes = compositionSchemes(req).filter(scheme => scheme.length > 0);
+  schemes.forEach((scheme, i) => {
+    const prefix = schemes.length === 1 ? '编成 ' : '方案 ' + (i + 1) + '  ';
+    lines.push(prefix + formatShiptypeRules(scheme));
+  });
+  const extra = req.required_extra;
+  const stats: string[] = [];
+  if (extra.firepower) stats.push('火力≥' + extra.firepower);
+  if (extra.aa) stats.push('对空≥' + extra.aa);
+  if (extra.asw) stats.push('对潜≥' + extra.asw);
+  if (extra.los) stats.push('索敌≥' + extra.los);
+  if (req.morale_min) stats.push('全员士气≥' + req.morale_min);
+  if (stats.length) lines.push(stats.join(' · '));
+  const drums: string[] = [];
+  if (req.drum_ship_count) drums.push('携带鼓桶的舰娘≥' + req.drum_ship_count);
+  if (req.drum_count) drums.push('鼓桶总数≥' + req.drum_count);
+  if (drums.length) lines.push(drums.join(' · '));
+  const success = req.big_success;
+  if (success.kind === 'drum') {
+    const tiers = success.min ? success.min + ' / ' + success.max : String(success.max);
+    lines.push('大成功参考 · 鼓桶档位 ' + tiers + '，结合闪烁舰数');
+  } else if (success.kind === 'flagship') {
+    lines.push('大成功参考 · 旗舰等级与闪烁舰数，僚舰等级不高于旗舰');
+  } else {
+    lines.push('大成功参考 · 全员闪烁');
+  }
+  return lines;
 }

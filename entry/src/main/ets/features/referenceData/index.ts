@@ -5,10 +5,16 @@ import { getAppContext } from '../../infra/appContext';
 import { utf8 } from '../../infra/referenceData';
 import { kvGetBool, kvSet } from '../../infra/storage/kv';
 import { QuestTables, validateQuestTables } from '../quests/tables';
-import { QuestStore, refreshAll, RemodelStore, Snapshot, StoreStatus } from './store';
+import { bundledEquipmentRules, EquipmentRules } from '../panel/equipmentRules';
+import { installEquipmentClassification } from '../panel/equipmentClassification';
+import type { GroupName } from './manifest';
+import { EquipmentStore, QuestStore, refreshAll, RemodelStore, Snapshot, StoreStatus } from './store';
 
 let store: RemodelStore | null = null;
 let questStore: QuestStore;
+let equipmentStore: EquipmentStore;
+let equipmentSession: Promise<Snapshot<EquipmentRules> | null>;
+let equipmentFallback: Promise<EquipmentRules> | null = null;
 let session: Promise<Snapshot<QuestTables> | null>;
 let bundled: Promise<QuestTables> | null = null;
 const AUTO_UPDATE = 'referenceData.beta.autoUpdate';
@@ -20,6 +26,7 @@ let feedback = '';
 export interface ReferenceStatus {
   automatic: boolean;
   quests: QuestStatus;
+  equipment: SessionStatus;
   revision: number;
   source: string;
   count: number;
@@ -28,14 +35,17 @@ export interface ReferenceStatus {
   meta: StoreStatus;
 }
 
-export interface QuestStatus {
+export interface SessionStatus {
   source: string;
   count: number;
-  formations: number;
   version: string;
   revision: number;
   next: string;
   meta: StoreStatus;
+}
+
+export interface QuestStatus extends SessionStatus {
+  formations: number;
 }
 
 function manager(): RemodelStore {
@@ -43,8 +53,10 @@ function manager(): RemodelStore {
     const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
     store = new RemodelStore(getAppContext().filesDir, info.versionCode);
     questStore = new QuestStore(getAppContext().filesDir, info.versionCode);
+    equipmentStore = new EquipmentStore(getAppContext().filesDir, info.versionCode);
     // Pin the disk snapshot before any download, even if the first quest API arrives much later.
     session = questStore.snapshot();
+    equipmentSession = equipmentStore.snapshot();
   }
   return store;
 }
@@ -85,7 +97,7 @@ export function checkReferenceData(): void {
   try {
     const data = manager();
     void perform('正在检查更新…', '部分资料检查失败，已保留对应的本地版本。', async () => {
-      if (await kvGetBool(AUTO_UPDATE, true)) await refreshAll(data, questStore);
+      if (await kvGetBool(AUTO_UPDATE, true)) await refreshAll(data, questStore, equipmentStore);
       return '';
     });
   } catch (_) {
@@ -121,7 +133,7 @@ export async function loadQuestTables(): Promise<QuestTables> {
   return pinned?.data ?? await bundledQuests();
 }
 
-function questSource(snapshot: Snapshot<QuestTables> | null): string {
+function sessionSource<T>(snapshot: Snapshot<T> | null): string {
   if (!snapshot) return '随包';
   return 'Beta r' + snapshot.manifest.revision + (snapshot.previous ? ' · 回退' : '') +
     (snapshot.manifest.expiresAt <= Date.now() ? ' · 已过期' : '');
@@ -132,10 +144,51 @@ async function questStatus(): Promise<QuestStatus> {
   const pinned = await session;
   const active = await questStore.snapshot();
   return {
-    source: questSource(pinned), count: tables.goals.quests.length, version: tables.goals.version,
+    source: sessionSource(pinned), count: tables.goals.quests.length, version: tables.goals.version,
     formations: tables.formations.length, revision: active?.manifest.revision ?? 0,
-    next: active?.manifest.revision === pinned?.manifest.revision ? '' : questSource(active),
+    next: active?.manifest.revision === pinned?.manifest.revision ? '' : sessionSource(active),
     meta: await questStore.status(),
+  };
+}
+
+async function readBundledEquipment(): Promise<EquipmentRules> {
+  const raw = await getAppContext().resourceManager.getRawFileContent('data/equipment_classification.json');
+  return bundledEquipmentRules(JSON.parse(utf8(raw)) as EquipmentRules);
+}
+
+export function bundledEquipment(): Promise<EquipmentRules> {
+  if (!equipmentFallback) equipmentFallback = readBundledEquipment().catch((error: Error) => {
+    equipmentFallback = null;
+    throw error;
+  });
+  return equipmentFallback;
+}
+
+// Pin before downloading. The panel always sees one complete, validated index for this process.
+async function equipmentRules(): Promise<EquipmentRules> {
+  const pinned = await equipmentSession;
+  const rules = pinned?.data ?? await bundledEquipment();
+  installEquipmentClassification(pinned?.manifest.object.sha256 ?? 'bundled', rules);
+  return rules;
+}
+
+export async function loadEquipmentClassification(): Promise<void> {
+  try {
+    await equipmentRules();
+  } catch (_) {
+    hilog.warn(0x1357, 'ReferenceData', 'Equipment classification unavailable, keeping existing index');
+  }
+}
+
+async function equipmentStatus(): Promise<SessionStatus> {
+  const rules = await equipmentRules();
+  const pinned = await equipmentSession;
+  const active = await equipmentStore.snapshot();
+  return {
+    source: sessionSource(pinned), count: Object.keys(rules.equipmentGroups).length, version: String(rules.version),
+    revision: active?.manifest.revision ?? 0,
+    next: active?.manifest.revision === pinned?.manifest.revision ? '' : sessionSource(active),
+    meta: await equipmentStore.status(),
   };
 }
 
@@ -147,7 +200,7 @@ export async function referenceStatus(): Promise<ReferenceStatus> {
   return {
     automatic, revision: local?.manifest.revision ?? 0, source: view.source,
     count: view.data.count, date: view.data.fetchedAt, expiresAt: local?.manifest.expiresAt ?? 0,
-    meta: await data.status(), quests: await questStatus(),
+    meta: await data.status(), quests: await questStatus(), equipment: await equipmentStatus(),
   };
 }
 
@@ -162,20 +215,29 @@ export function checkReferenceNow(): Promise<void> {
   return perform('正在检查更新…', '部分资料检查或验证失败，已保留对应的本地版本。请稍后重试。', async () => {
     const data = manager();
     const before = await data.snapshot();
-    await refreshAll(data, questStore, true);
+    await refreshAll(data, questStore, equipmentStore, true);
     const after = await data.snapshot();
     const skipped = (await data.status()).skippedRevision;
     const quest = await questStatus();
-    if (quest.next) return '任务资料将在完全退出应用后重新启动时切换。';
+    const equipment = await equipmentStatus();
+    if (quest.next || equipment.next) {
+      const pending = quest.next && equipment.next ? '任务资料和装备分类' : quest.next ? '任务资料' : '装备分类';
+      return pending + '将在完全退出应用后重新启动时切换。';
+    }
     if (skipped) return '已跳过 r' + skipped + '，没有更新的版本。';
     if (before?.manifest.revision === after?.manifest.revision) return '已是最新版本。';
     return '已更新至 Beta r' + after?.manifest.revision + '，重新打开改修页生效。';
   });
 }
 
-export function rollbackReference(from: number, to: number, quests: boolean = false): Promise<void> {
+export function rollbackReference(from: number, to: number, group: GroupName = 'remodel'): Promise<void> {
   return perform('正在切换资料…', '回退失败，已保留当前资料。', async () => {
-    if (quests) {
+    if (group === 'equipment') {
+      if (!to) await bundledEquipment();
+      await equipmentStore.rollback(from, to);
+      return '已切换装备分类，重新启动应用后生效。';
+    }
+    if (group === 'quests') {
       if (!to) await bundledQuests();
       await questStore.rollback(from, to);
       return '已切换任务资料，重新启动应用后生效。';
@@ -186,9 +248,13 @@ export function rollbackReference(from: number, to: number, quests: boolean = fa
   });
 }
 
-export function resumeReference(revision: number, quests: boolean = false): Promise<void> {
+export function resumeReference(revision: number, group: GroupName = 'remodel'): Promise<void> {
   return perform('正在验证资料…', '无法恢复此版本，请重新检查更新。', async () => {
-    if (quests) {
+    if (group === 'equipment') {
+      await equipmentStore.resume(revision);
+      return '已恢复装备分类，重新启动应用后生效。';
+    }
+    if (group === 'quests') {
       await questStore.resume(revision);
       return '已恢复任务资料，重新启动应用后生效。';
     }

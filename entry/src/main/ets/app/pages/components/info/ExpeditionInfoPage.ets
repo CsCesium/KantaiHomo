@@ -1,37 +1,8 @@
-import util from '@ohos.util';
-import { common } from '@kit.AbilityKit';
+import { loadExpeditions } from '../../../../features/referenceData';
+import { expeditionConditionLines } from '../../../../features/expedition/expeditionCheck';
+import type { ExpeditionRequirement } from '../../../../features/expedition/expeditionRules';
 import { getRepositoryHub } from '../../../../infra/storage/repo';
 import type { MissionRow } from '../../../../infra/storage/types';
-
-// ==================== Condition schema ====================
-//
-// 远征「判断条件」由 rawfile/data/expedition_conditions.json 提供。
-// 该 JSON 的 conditions 字段是 missionId(string) → ExpeditionCondition 映射。
-// 任何字段都是可选的；空缺即按"未知"展示。
-
-interface CompositionRule { type: string; min?: number; max?: number; }
-
-interface ExpeditionCondition {
-  fleetDesc?: string;
-  flagshipReq?: string;
-  flagshipLevelMin?: number;
-  fleetLevelMin?: number;
-  composition?: CompositionRule[];
-  losMin?: number;
-  firepowerMin?: number;
-  aaMin?: number;
-  aswMin?: number;
-  speedReq?: string;
-  equipReq?: string;
-  notes?: string;
-}
-
-interface ConditionFile {
-  version?: number;
-  conditions?: Record<string, ExpeditionCondition>;
-}
-
-const CONDITIONS_RAWFILE = 'data/expedition_conditions.json';
 
 // ==================== Types ====================
 
@@ -61,8 +32,7 @@ interface MissionView {
   reward2: MissionReward | null;
   matLevels: [number, number, number, number];
   returnCancelable: boolean;
-  /** 来自 conditions JSON 的判断条件；null 表示未提供。 */
-  cond: ExpeditionCondition | null;
+  cond: string[] | null;
 }
 
 // ==================== Constants ====================
@@ -166,7 +136,8 @@ function makeMissionReward(id: number, count: number): MissionReward {
   return { id: id, count: count };
 }
 
-function toView(row: MissionRow, conds: Map<number, ExpeditionCondition>): MissionView {
+function toView(row: MissionRow, conds: Map<number, ExpeditionRequirement>): MissionView {
+  const requirement = conds.get(row.id);
   return {
     id: row.id,
     code: row.code ?? '',
@@ -176,7 +147,7 @@ function toView(row: MissionRow, conds: Map<number, ExpeditionCondition>): Missi
     resetType: row.resetType ?? '',
     damageType: row.damageType ?? 0,
     timeMin: row.timeMin ?? 0,
-    requireShips: row.requireShips ?? 0,
+    requireShips: requirement?.ship_count ?? row.requireShips ?? 0,
     difficulty: row.difficulty ?? 0,
     fuelPct: row.fuelPct ?? 0,
     ammoPct: row.ammoPct ?? 0,
@@ -188,7 +159,7 @@ function toView(row: MissionRow, conds: Map<number, ExpeditionCondition>): Missi
       : null,
     matLevels: [row.mat0 ?? 0, row.mat1 ?? 0, row.mat2 ?? 0, row.mat3 ?? 0],
     returnCancelable: (row.returnCancelable ?? 0) === 1,
-    cond: conds.get(row.id) ?? null,
+    cond: requirement ? expeditionConditionLines(requirement) : null,
   };
 }
 
@@ -208,9 +179,6 @@ export default struct ExpeditionInfoPage {
   @Local private flagFilter: FlagFilter = 'all';
   @Local private sortKey: SortKey = 'id_asc';
 
-  /** 已加载的判断条件，按 missionId → ExpeditionCondition。 */
-  private conditions: Map<number, ExpeditionCondition> = new Map();
-
   aboutToAppear(): void {
     void this.loadAll();
   }
@@ -219,12 +187,11 @@ export default struct ExpeditionInfoPage {
     this.loading = true;
     this.loadError = '';
     try {
-      // 并行加载：DB 的 mission 目录 + rawfile 中的条件 JSON。
+      // 并行加载：游戏目录与已验证的本次远征快照。
       const rowsPromise: Promise<MissionRow[]> = this.loadMissions();
-      const condsPromise: Promise<Map<number, ExpeditionCondition>> = this.loadConditions();
+      const condsPromise: Promise<Map<number, ExpeditionRequirement>> = this.loadConditions();
       const rows: MissionRow[] = await rowsPromise;
-      const conds: Map<number, ExpeditionCondition> = await condsPromise;
-      this.conditions = conds;
+      const conds: Map<number, ExpeditionRequirement> = await condsPromise;
       const views = rows.map((r) => toView(r, conds));
       this.allMissions = views;
       this.recompute();
@@ -247,26 +214,12 @@ export default struct ExpeditionInfoPage {
     }
   }
 
-  /** 从 rawfile 加载 expedition_conditions.json；缺失/解析错误返回空 Map。 */
-  private async loadConditions(): Promise<Map<number, ExpeditionCondition>> {
-    const result = new Map<number, ExpeditionCondition>();
+  private async loadConditions(): Promise<Map<number, ExpeditionRequirement>> {
+    const result = new Map<number, ExpeditionRequirement>();
     try {
-      const ctx = getContext(this) as common.UIAbilityContext;
-      const rm = ctx.resourceManager;
-      const buf = await rm.getRawFileContent(CONDITIONS_RAWFILE);
-      const text = new util.TextDecoder('utf-8').decode(buf);
-      const obj = JSON.parse(text) as ConditionFile;
-      const dict = obj.conditions;
-      if (dict) {
-        for (const k of Object.keys(dict)) {
-          const id = Number(k);
-          if (Number.isFinite(id)) {
-            result.set(id, dict[k]);
-          }
-        }
-      }
+      for (const req of (await loadExpeditions()).missions) result.set(req.id, req);
     } catch (e) {
-      console.info('[ExpeditionInfoPage] conditions JSON not loaded:', String(e));
+      console.warn('[ExpeditionInfoPage] conditions unavailable:', String(e));
     }
     return result;
   }
@@ -451,80 +404,20 @@ export default struct ExpeditionInfoPage {
     .width('100%')
   }
 
-  /** 条件段：来自 conditions JSON；未提供时显示占位。 */
   @Builder
-  private ConditionBlock(cond: ExpeditionCondition | null) {
-    if (cond === null) {
-      Text('判断条件: 待补充')
-        .fontSize(11)
-        .fontColor('#5a6270')
-        .padding({ top: 2 })
+  private ConditionBlock(lines: string[] | null) {
+    if (lines === null) {
+      Text('判断条件待补充').fontSize(11).fontColor('#7A8090').padding({ top: 2 })
     } else {
-      Column({ space: 2 }) {
-        if (cond.fleetDesc !== undefined && cond.fleetDesc.length > 0) {
-          Text(`編成: ${cond.fleetDesc}`)
-            .fontSize(12)
-            .fontColor('#C8D0DA')
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        if (cond.flagshipReq !== undefined && cond.flagshipReq.length > 0) {
-          Text(`旗艦: ${cond.flagshipReq}`)
-            .fontSize(11)
-            .fontColor('#A5B0BD')
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        // 数值要求合并成一行节省空间
-        if (this.hasNumericReq(cond)) {
-          Text(this.numericReqText(cond))
-            .fontSize(11)
-            .fontColor('#90A0B0')
-        }
-        if (cond.speedReq !== undefined && cond.speedReq.length > 0) {
-          Text(`速力: ${cond.speedReq}`)
-            .fontSize(11)
-            .fontColor('#90A0B0')
-        }
-        if (cond.equipReq !== undefined && cond.equipReq.length > 0) {
-          Text(`装備: ${cond.equipReq}`)
-            .fontSize(11)
-            .fontColor('#90A0B0')
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        if (cond.notes !== undefined && cond.notes.length > 0) {
-          Text(`備考: ${cond.notes}`)
-            .fontSize(11)
-            .fontColor('#7A8090')
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
+      Column({ space: 3 }) {
+        ForEach(lines, (line: string) => {
+          Text(line).fontSize(12).fontColor('#B5C2D0').width('100%')
+        }, (line: string, index: number) => `${index}-${line}`)
       }
       .width('100%')
       .padding({ left: 8, top: 4, bottom: 2 })
       .border({ width: { left: 2 }, color: COLOR_FG_CHIP_ACTIVE })
     }
-  }
-
-  private hasNumericReq(cond: ExpeditionCondition): boolean {
-    return cond.flagshipLevelMin !== undefined
-      || cond.fleetLevelMin !== undefined
-      || cond.losMin !== undefined
-      || cond.firepowerMin !== undefined
-      || cond.aaMin !== undefined
-      || cond.aswMin !== undefined;
-  }
-
-  private numericReqText(cond: ExpeditionCondition): string {
-    const parts: string[] = [];
-    if (cond.flagshipLevelMin !== undefined) parts.push(`旗Lv≥${cond.flagshipLevelMin}`);
-    if (cond.fleetLevelMin !== undefined)    parts.push(`総Lv≥${cond.fleetLevelMin}`);
-    if (cond.losMin !== undefined)           parts.push(`索≥${cond.losMin}`);
-    if (cond.firepowerMin !== undefined)     parts.push(`火≥${cond.firepowerMin}`);
-    if (cond.aaMin !== undefined)            parts.push(`対空≥${cond.aaMin}`);
-    if (cond.aswMin !== undefined)           parts.push(`対潜≥${cond.aswMin}`);
-    return parts.join('  ');
   }
 
   @Builder

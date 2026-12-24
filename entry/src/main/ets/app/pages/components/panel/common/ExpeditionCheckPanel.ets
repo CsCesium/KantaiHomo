@@ -1,5 +1,4 @@
-import util from '@ohos.util';
-import { common } from '@kit.AbilityKit';
+import { loadExpeditions } from '../../../../../features/referenceData';
 import { PanelColors, PanelDimens } from '../../../../../features/panel/panelConfig';
 import {
   subscribeGameState,
@@ -20,7 +19,6 @@ import type {
   ExpeditionSchemeCheck,
 } from '../../../../../features/expedition/expeditionCheck';
 
-const EXPEDITION_REQ_RAWFILE = 'data/expedition_req.json';
 const CHECK_DECK_IDS: number[] = [2, 3, 4];
 
 // 三态配色：红=必定失败/条件不满足，绿=普通成功，金=必定大成功
@@ -92,13 +90,7 @@ export default struct ExpeditionCheckPanel {
 
   private async loadRequirements(): Promise<void> {
     try {
-      const ctx = getContext(this) as common.UIAbilityContext;
-      const buf = await ctx.resourceManager.getRawFileContent(EXPEDITION_REQ_RAWFILE);
-      const text = new util.TextDecoder('utf-8').decode(buf);
-      const data = JSON.parse(text) as ExpeditionRequirement[];
-      this.requirements = Array.isArray(data)
-        ? data.filter((req: ExpeditionRequirement): boolean => req.id > 0)
-        : [];
+      this.requirements = (await loadExpeditions()).missions;
       this.loadError = '';
     } catch (e) {
       this.requirements = [];

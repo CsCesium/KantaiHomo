@@ -1,11 +1,19 @@
 import { ImprovementFile, parseRemodel, positive } from '../../domain/models/remodel';
 import { decodeBase64, sha256, utf8, verifyP256 } from '../../infra/referenceData';
 import { QuestTables, validateQuestTables } from '../quests/tables';
+import { EquipmentRules, validateEquipment } from '../panel/equipmentRules';
+import { ExpeditionTable, validateExpeditions } from '../expedition/expeditionRules';
 
 export const BETA_ROOT = 'https://cscesium.github.io/KantaiHomo-Resources-Pages/';
 export const MANIFEST_URL = BETA_ROOT + 'channels/beta/v1/manifest.json';
 export const MAX_MANIFEST = 32 * 1024;
 const MAX_OBJECT = 4 * 1024 * 1024;
+const MAX_EQUIPMENT = 128 * 1024;
+const MAX_EXPEDITIONS = 512 * 1024;
+export type GroupName = 'remodel' | 'quests' | 'equipment' | 'expeditions';
+const OBJECT_NAMES: Record<string, string> = {
+  remodel: 'improvement', quests: 'tables', equipment: 'classification', expeditions: 'requirements',
+};
 // SPKI DER from the private resource project's keys/beta.spki.base64, never from the download site.
 const PUBLIC_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERJnnex2J6YYSTij6wRKie3zMrXM0GujOct45dMGMI9PGgDIcKs6iEoNhcPqEE7BSMOX+nfNhRbbV1lT1rGwTQg==';
 const KEY_ID = 'beta-bd64ce495cc35418';
@@ -33,6 +41,8 @@ interface Group {
 interface Groups {
   remodel: Group;
   quests?: Group;
+  equipment?: Group;
+  expeditions?: Group;
 }
 
 interface Payload {
@@ -76,17 +86,17 @@ export async function readChannel(envelope: string): Promise<Channel> {
   };
 }
 
-export function selectGroup(channel: Channel, versionCode: number, name: string): Manifest {
-  const quest = name === 'quests';
-  const group = quest ? channel.groups.quests : channel.groups.remodel;
+export function selectGroup(channel: Channel, versionCode: number, name: GroupName): Manifest {
+  const group = channel.groups[name];
   if (!group) throw new Error('Missing ' + name + ' group');
-  const sourceDate = quest ? group.sourceVersion : group.sourceDate;
+  const sourceDate = name === 'remodel' ? group.sourceDate : group.sourceVersion;
   if (group.schema !== 1 || !positive(group.minVersionCode) || group.minVersionCode > versionCode ||
     !Array.isArray(group.requires) || group.requires.length !== 1 || group.requires[0] !== name + '.v1' ||
     !sourceDate || typeof sourceDate !== 'string' ||
     Object.keys(group.objects).length !== 1) throw new Error('Incompatible ' + name + ' group');
-  const object = group.objects[quest ? 'tables' : 'improvement'];
-  if (!object || !positive(object.bytes) || object.bytes > MAX_OBJECT || typeof object.sha256 !== 'string' ||
+  const object = group.objects[OBJECT_NAMES[name]];
+  const limit = name === 'equipment' ? MAX_EQUIPMENT : name === 'expeditions' ? MAX_EXPEDITIONS : MAX_OBJECT;
+  if (!object || !positive(object.bytes) || object.bytes > limit || typeof object.sha256 !== 'string' ||
     !/^[0-9a-f]{64}$/.test(object.sha256)) throw new Error('Invalid object descriptor');
   return {
     envelope: channel.envelope, revision: channel.revision, digest: channel.digest,
@@ -94,7 +104,7 @@ export function selectGroup(channel: Channel, versionCode: number, name: string)
   };
 }
 
-export async function authenticate(envelope: string, versionCode: number, name: string = 'remodel'): Promise<Manifest> {
+export async function authenticate(envelope: string, versionCode: number, name: GroupName = 'remodel'): Promise<Manifest> {
   return selectGroup(await readChannel(envelope), versionCode, name);
 }
 
@@ -123,4 +133,16 @@ export async function verifyQuests(record: Manifest, bytes: Uint8Array): Promise
   const data = validateQuestTables(JSON.parse(await verifiedText(record, bytes)) as QuestTables);
   if (data.goals.version !== record.sourceDate) throw new Error('Unexpected quest version');
   return data;
+}
+
+export async function verifyEquipment(record: Manifest, bytes: Uint8Array): Promise<EquipmentRules> {
+  const rules = validateEquipment(JSON.parse(await verifiedText(record, bytes)) as EquipmentRules);
+  if (String(rules.version) !== record.sourceDate) throw new Error('Unexpected equipment version');
+  return rules;
+}
+
+export async function verifyExpeditions(record: Manifest, bytes: Uint8Array): Promise<ExpeditionTable> {
+  const table = validateExpeditions(JSON.parse(await verifiedText(record, bytes)) as ExpeditionTable);
+  if (String(table.version) !== record.sourceDate) throw new Error('Unexpected expedition version');
+  return table;
 }

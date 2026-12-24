@@ -4,7 +4,7 @@ import Want from '@ohos.app.ability.Want';
 import window from '@ohos.window';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { setAppContext, setMainWindow } from '../infra/appContext'
-import { checkReferenceData } from '../features/referenceData';
+import { checkReferenceData, loadEquipmentClassification } from '../features/referenceData';
 import { initPersistDeps } from '../infra/deps';
 import { initHandlerRegistry } from '../features/router/persist/registry';
 import { initAlerts, initExpeditionScheduler, getExpeditionScheduler, setAlertConfig,
@@ -35,7 +35,6 @@ import {
   TOUCH_WHEEL_SENSITIVITY_DEFAULT_PERCENT,
   normalizeTouchWheelSensitivityPercent
 } from '../infra/web/input/touchWheelSensitivity';
-import { loadEquipmentClassification } from '../features/panel/equipmentClassification';
 import { APP_STORAGE_SHIP_MODS_ENABLED } from '../features/shipMods/model';
 import { initShipMods } from '../features/shipMods/store';
 import { notifyWebHostPageVisible } from '../infra/web/pageVisibility';
@@ -79,7 +78,7 @@ export default class EntryAbility extends UIAbility {
     checkReferenceData();
     initResourceCache(this.context.filesDir);
     initShipMods(this.context.filesDir);
-    void loadEquipmentClassification(this.context);
+    void loadEquipmentClassification();
 
     webview.WebCookieManager.putAcceptCookieEnabled(true);
     webview.WebCookieManager.putAcceptThirdPartyCookieEnabled(true);
