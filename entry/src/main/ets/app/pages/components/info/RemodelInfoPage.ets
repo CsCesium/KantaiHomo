@@ -1,5 +1,5 @@
-import util from '@ohos.util';
-import { common } from '@kit.AbilityKit';
+import { ConsumedItem, ImprovementEntry, ReqGroup, Stage } from '../../../../domain/models/remodel';
+import { loadRemodel } from '../../../../features/referenceData';
 import {
   subscribeGameState,
   getGameState,
@@ -10,51 +10,6 @@ import {
 } from '../../../../features/state';
 import { equipLabel } from '../../../../features/panel/panelConfig';
 import { kvGetString, kvSet } from '../../../../infra/storage/kv';
-
-// ==================== 数据 schema ====================
-//
-// 改修情报由 rawfile/data/improvement.json 提供，由
-// scripts/update-improvement-data.mjs 每月从 ElectronicObserver 数据库
-// (wiki 改修表由来、持续更新) 拉取生成。每个阶段含完整配方：
-//   开发资材(普通 dev / 确保 devGS) / 改修资材(普通 screw / 确保 screwGS) /
-//   消耗装备(consumed) / 基础消耗(base) / 秘书舰(reqs.ships) / MAX 更新目标(convertTo)。
-// 装备名、分类、图标按 master id 在 App 内解析。
-
-interface ConsumedItem {
-  id: number;
-  count: number;
-  use: boolean;   // true=道具(useitem)，false=装备(slotitem)
-}
-
-interface ReqGroup {
-  days: boolean[];   // 长度 7，日月火水木金土
-  ships: number[];   // 秘书舰 master id
-}
-
-interface Stage {
-  dev: number;       // 开发资材（普通）
-  devGS: number;     // 开发资材（确保）
-  screw: number;     // 改修资材（普通）
-  screwGS: number;   // 改修资材（确保）
-  consumed: ConsumedItem[];
-}
-
-interface ImprovementEntry {
-  id: number;
-  base: number[];               // [燃,弹,钢,铝]
-  stages: (Stage | null)[];     // [★0-5, ★6-9, MAX]
-  convertTo: number;            // MAX 改修更新先 master id（0=无）
-  reqs: ReqGroup[];
-  days: boolean[];
-  secretaryCount: number;
-}
-
-interface ImprovementFile {
-  source?: string;
-  fetchedAt?: string;
-  count?: number;
-  equipment?: ImprovementEntry[];
-}
 
 // ==================== 视图模型 ====================
 
@@ -77,8 +32,6 @@ interface RemodelRow {
 }
 
 // ==================== 常量 ====================
-
-const REMODEL_RAWFILE = 'data/improvement.json';
 
 /** 收藏的装备 id 列表（JSON 数组）持久化到 KV。 */
 const FAV_KEY = 'remodel.favorites';
@@ -251,7 +204,7 @@ function consumedName(c: ConsumedItem): string {
 export default struct RemodelInfoPage {
   @Event onClose: () => void;
 
-  @Local private fetchedAt: string = '';
+  @Local private dataLabel: string = '';
   @Local private allRows: RemodelRow[] = [];
   @Local private visibleRows: RemodelRow[] = [];
   @Local private presentCats: string[] = [];
@@ -286,13 +239,9 @@ export default struct RemodelInfoPage {
 
   private async loadData(): Promise<void> {
     try {
-      const ctx = getContext(this) as common.UIAbilityContext;
-      const rm = ctx.resourceManager;
-      const buf = await rm.getRawFileContent(REMODEL_RAWFILE);
-      const text = new util.TextDecoder('utf-8').decode(buf);
-      const obj = JSON.parse(text) as ImprovementFile;
-      this.entries = obj.equipment ?? [];
-      this.fetchedAt = obj.fetchedAt ?? '';
+      const snapshot = await loadRemodel();
+      this.entries = snapshot.data.equipment;
+      this.dataLabel = snapshot.source + ' · ' + snapshot.data.fetchedAt;
     } catch (e) {
       console.info('[RemodelInfoPage] improvement.json not loaded:', String(e));
       this.entries = [];
@@ -869,10 +818,13 @@ export default struct RemodelInfoPage {
             .fontSize(17)
             .fontWeight(FontWeight.Medium)
             .fontColor('#FFF')
-          if (this.fetchedAt.length > 0) {
-            Text(this.fetchedAt)
+          if (this.dataLabel.length > 0) {
+            Text(this.dataLabel)
               .fontSize(10)
-              .fontColor('#5a6270')
+              .fontColor('#9097a4')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
           }
         }
         .layoutWeight(1)

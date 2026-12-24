@@ -30,3 +30,5 @@ signing/
 /dist/*
 !/dist/generate-checksum.sh
 **/build/
+.github/REFERENCE_DATA.md
+RESOURCE_UPDATES.md

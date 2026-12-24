@@ -4,6 +4,7 @@ import Want from '@ohos.app.ability.Want';
 import window from '@ohos.window';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { setAppContext, setMainWindow } from '../infra/appContext'
+import { checkReferenceData } from '../features/referenceData';
 import { initPersistDeps } from '../infra/deps';
 import { initHandlerRegistry } from '../features/router/persist/registry';
 import { initAlerts, initExpeditionScheduler, getExpeditionScheduler, setAlertConfig,
@@ -75,6 +76,7 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     setAppContext(this.context);
+    checkReferenceData();
     initResourceCache(this.context.filesDir);
     initShipMods(this.context.filesDir);
     void loadEquipmentClassification(this.context);
@@ -331,6 +333,7 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     notifyWebHostPageVisible();
+    checkReferenceData();
     getHarborReminderService().setForeground(true);
     void getRefreshReminderService().sync();
     void getExpeditionLiveNotificationService().refresh(true);

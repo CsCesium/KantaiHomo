@@ -1,0 +1,173 @@
+import {
+  checkReferenceNow, observeReferenceData, referenceActivity, referenceFailed, referenceFeedback,
+  referenceStatus, ReferenceStatus, resumeReference, rollbackReference, setReferenceAutoUpdate,
+} from '../../../features/referenceData';
+
+function formatTime(time: number): string {
+  if (!time) return '尚未检查';
+  const d = new Date(time);
+  const pad = (n: number): string => n.toString().padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+@Component
+export default struct ReferenceDataPanel {
+  @State private info: ReferenceStatus | null = null;
+  @State private activity: string = '';
+  @State private message: string = '';
+  @State private failed: boolean = false;
+  @State private automatic: boolean = true;
+  private unsubscribe: (() => void) | null = null;
+  private generation: number = 0;
+
+  aboutToAppear(): void {
+    this.unsubscribe = observeReferenceData(() => { void this.sync(); });
+    void this.sync();
+  }
+
+  aboutToDisappear(): void {
+    this.generation++;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+  }
+
+  private async sync(): Promise<void> {
+    const generation = ++this.generation;
+    this.activity = referenceActivity();
+    if (this.activity) return;
+    this.activity = '正在读取资料…';
+    try {
+      const info = await referenceStatus();
+      if (generation !== this.generation) return;
+      this.info = info;
+      this.automatic = info.automatic;
+      this.message = referenceFeedback();
+      this.failed = referenceFailed();
+    } catch (_) {
+      if (generation !== this.generation) return;
+      this.info = null;
+      this.failed = true;
+      this.message = '无法读取资料状态';
+    } finally {
+      if (generation === this.generation) this.activity = '';
+    }
+  }
+
+  private async switchSource(info: ReferenceStatus): Promise<void> {
+    if (this.activity) return;
+    if (info.meta.canResume) {
+      await resumeReference(info.meta.skippedRevision);
+      return;
+    }
+    const previous = info.meta.previousRevision;
+    const target = previous ? 'Beta r' + previous : '随包资料';
+    try {
+      const result = await this.getUIContext().getPromptAction().showDialog({
+        title: '切换到' + (previous ? ' ' : '') + target + '？',
+        message: `将跳过 r${info.revision}，直到你手动恢复或有更高版本。收藏不受影响。`,
+        buttons: [{ text: '取消', color: '#8095A8' }, { text: '确认切换', color: '#E0AD7A' }],
+      });
+      if (result.index === 1 && this.unsubscribe && !this.activity) {
+        await rollbackReference(info.revision, previous);
+      }
+    } catch (_) {
+      // Dismissing the confirmation leaves the active snapshot unchanged.
+    }
+  }
+
+  @Builder
+  private Detail(label: string, value: () => string) {
+    Row() {
+      Text(label).fontSize(13).fontColor('#809AAE')
+      Blank()
+      Text(value()).fontSize(13).fontColor('#B0C6D5')
+    }.width('100%')
+  }
+
+  @Builder
+  private Content() {
+    Row({ space: 10 }) {
+      Column({ space: 4 }) {
+        Text('改修资料').fontSize(16).fontWeight(FontWeight.Medium).fontColor('#D3C3AC')
+        Text(`${this.info!.count} 条  ·  ${this.info!.date}`).fontSize(12).fontColor('#8BA5B6')
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      Text(this.info!.source)
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.info!.meta.skippedRevision || (this.info!.expiresAt && this.info!.expiresAt <= Date.now())
+          ? '#E0AD7A' : '#86CAC1')
+        .backgroundColor('#132933')
+        .borderRadius(6)
+        .padding({ left: 9, right: 9, top: 5, bottom: 5 })
+    }.width('100%')
+    Divider().color('#1C3348')
+    Row({ space: 12 }) {
+      Column({ space: 4 }) {
+        Text('自动更新').fontSize(15).fontColor('#C1CED7')
+        Text('启动或回到前台时检查，通常间隔 6 小时')
+          .fontSize(12).fontColor('#809AAE')
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      Toggle({ type: ToggleType.Switch, isOn: this.automatic })
+        .id('reference-auto')
+        .accessibilityText('改修资料自动更新')
+        .selectedColor('#6A9AB5')
+        .switchPointColor('#FFFFFF')
+        .enabled(!this.activity)
+        .onChange((enabled: boolean) => {
+          if (this.activity || enabled === this.automatic) return;
+          this.automatic = enabled;
+          void setReferenceAutoUpdate(enabled);
+        })
+    }.width('100%')
+    this.Detail('上次成功检查', () => formatTime(this.info!.meta.checkedAt))
+    if (this.info!.expiresAt) {
+      this.Detail('清单有效期至', () => formatTime(this.info!.expiresAt))
+    }
+    if (this.info!.meta.skippedRevision) {
+      this.Detail('已跳过', () => 'Beta r' + this.info!.meta.skippedRevision)
+    }
+    if (this.info!.meta.pendingRevision) {
+      this.Detail('待生效', () => 'Beta r' + this.info!.meta.pendingRevision + ' · 需重试')
+    }
+    if (this.message || this.activity) {
+      Text(this.activity || this.message)
+        .fontSize(12).fontColor(this.failed && !this.activity ? '#E0AD7A' : '#91B9CD')
+        .width('100%')
+    }
+    Row({ space: 10 }) {
+      Button('立即检查', { type: ButtonType.Normal })
+        .id('reference-check')
+        .layoutWeight(1).height(42).borderRadius(8)
+        .fontSize(14).fontColor('#D6EBF5').backgroundColor('#234661')
+        .onClick(() => { void checkReferenceNow(); })
+      if (this.info!.meta.canResume || (this.info!.revision && !this.info!.meta.skippedRevision)) {
+        Button(this.info!.meta.canResume ? '恢复 r' + this.info!.meta.skippedRevision :
+          (this.info!.meta.previousRevision ? '回退到 r' + this.info!.meta.previousRevision : '使用随包资料'),
+          { type: ButtonType.Normal })
+          .id('reference-switch')
+          .layoutWeight(1).height(42).borderRadius(8)
+          .fontSize(14).fontColor('#A3BACB').backgroundColor('#0E1820')
+          .border({ width: 1, color: '#284459' })
+          .onClick(() => { if (this.info) void this.switchSource(this.info); })
+      }
+    }.width('100%').enabled(!this.activity)
+  }
+
+  build() {
+    Column({ space: 12 }) {
+      if (this.info) {
+        this.Content()
+      } else {
+        Text(this.activity || this.message).fontSize(13).fontColor('#91B9CD')
+        if (!this.activity) {
+          Button('重试').onClick(() => { void this.sync(); })
+        }
+      }
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+    .backgroundColor('#0C1420')
+    .borderRadius(10)
+    .border({ width: 1, color: '#15202C' })
+  }
+}

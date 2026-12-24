@@ -1,0 +1,479 @@
+// Runs the app's TypeScript against real signatures with HarmonyOS API shims.
+// Set KH_VERIFY_LIVE_BETA=1 for the optional anonymous Pages integration test.
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const { test } = require('node:test');
+const ts = require('typescript');
+const main = path.resolve(__dirname, '../entry/src/main');
+const source = require('../entry/src/main/resources/rawfile/data/improvement.json');
+const version = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../AppScope/app.json5'))).app.versionCode;
+const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const cache = new Map();
+
+function compile(file, imports = {}) {
+  if (!cache.has(file)) {
+    const text = fs.readFileSync(path.join(main, 'ets', file + '.ts'), 'utf8');
+    cache.set(file, ts.transpileModule(text, {
+      compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
+    }).outputText);
+  }
+  const exports = {};
+  vm.runInNewContext(cache.get(file), { exports, ArrayBuffer, Uint8Array, Date,
+    require(name) { assert.ok(name in imports, 'Unexpected import ' + name); return imports[name]; },
+  }, { filename: file + '.ts' });
+  return exports;
+}
+
+const model = compile('domain/models/remodel');
+const base = 'https://cscesium.github.io/KantaiHomo-Resources-Pages/';
+const manifestUrl = base + 'channels/beta/v1/manifest.json';
+const keys = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+
+function makeRelease(revision, change = 0, edit = () => {}, editTable = () => {}) {
+  const table = structuredClone(source);
+  table.equipment[0].base[0] += change;
+  editTable(table);
+  const bytes = Buffer.from(JSON.stringify(table));
+  const hash = sha(bytes);
+  const payload = {
+    channel: 'beta', schema: 1, revision, expiresAt: '2099-01-01T00:00:00.000Z',
+    groups: { remodel: { schema: 1, minVersionCode: 1000011, requires: ['remodel.v1'],
+      sourceDate: table.fetchedAt, objects: { improvement: { bytes: bytes.length, sha256: hash } } } },
+  };
+  edit(payload);
+  const body = Buffer.from(JSON.stringify(payload));
+  const envelope = Buffer.from(JSON.stringify({
+    keyId: 'beta-bd64ce495cc35418', payloadBase64: body.toString('base64'),
+    signatureBase64: crypto.sign('sha256', body, keys.privateKey).toString('base64'),
+  }));
+  return { bytes, hash, envelope };
+}
+
+function harness(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kh-client-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'reference-data/beta/v1');
+  const state = { requests: [], destroyed: 0, failRename: '', installedVersion: version };
+  const io = {
+    OpenMode: { CREATE: fs.constants.O_CREAT, WRITE_ONLY: fs.constants.O_WRONLY, TRUNC: fs.constants.O_TRUNC, READ_ONLY: 0 },
+    access: fs.existsSync, mkdir: p => fs.mkdirSync(p, { recursive: true }),
+    open: (p, mode) => ({ fd: fs.openSync(p, mode) }), close: fs.closeSync, stat: fs.fstatSync,
+    read: (fd, buf) => fs.readSync(fd, Buffer.from(buf)),
+    write: (fd, buf) => fs.writeSync(fd, Buffer.from(buf)), fsync: fs.fsyncSync,
+    rename: (a, b) => {
+      if (state.failRename && b.endsWith(state.failRename)) throw new Error('Simulated interruption');
+      fs.renameSync(a, b);
+    },
+    listFile: fs.readdirSync, unlink: fs.unlinkSync,
+  };
+  const http = {
+    HttpDataType: { ARRAY_BUFFER: 3 }, RequestMethod: { GET: 'GET' },
+    createHttp: () => ({
+      async request(url, options) {
+        state.requests.push(url);
+        assert.equal(options.maxRedirects, 0);
+        assert.equal(options.usingCache, false);
+        assert.equal(options.header, undefined);
+        assert.equal(options.method, 'GET');
+        assert.equal(options.expectDataType, 3);
+        if (state.live) {
+          const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
+          return { responseCode: response.status, result: await response.arrayBuffer() };
+        }
+        if (state.wait) await state.wait;
+        if (!state.release) throw new Error('offline');
+        const { bytes, hash, envelope } = state.release;
+        const manifest = url === manifestUrl;
+        if (!manifest) assert.equal(url, base + 'objects/sha256/' + hash);
+        assert.equal(options.maxLimit, manifest ? 32768 : bytes.length);
+        const body = manifest ? envelope : state.badBytes || bytes;
+        return { responseCode: state.status || 200, result: Uint8Array.from(body).buffer };
+      },
+      destroy() { state.destroyed++; },
+    }),
+  };
+  const util = {
+    Base64Helper: class {
+      decodeSync(s) { return Buffer.from(s, 'base64'); }
+      encodeToStringSync(bytes) { return Buffer.from(bytes).toString('base64'); }
+    },
+    TextDecoder: { create: (...args) => ({ decodeToString: b => new TextDecoder(...args).decode(b) }) },
+    TextEncoder: { create: () => ({ encodeInto: text => new TextEncoder().encode(text) }) },
+  };
+  const framework = {
+    createMd(alg) {
+      assert.equal(alg, 'SHA256');
+      const hash = crypto.createHash('sha256');
+      return { update: b => hash.update(b.data), digest: () => ({ data: hash.digest() }) };
+    },
+    createAsyKeyGenerator(alg) {
+      assert.equal(alg, 'ECC256');
+      return { convertKey(blob, privateKey) {
+        assert.equal(privateKey, null);
+        const pinned = crypto.createPublicKey({ key: blob.data, type: 'spki', format: 'der' });
+        return { pubKey: state.realKey ? pinned : keys.publicKey };
+      } };
+    },
+    createVerify(alg) {
+      assert.equal(alg, 'ECC256|SHA256');
+      let pub;
+      return { init(key) { pub = key; }, verify: (bytes, signature) => crypto.verify('sha256', bytes.data, pub, signature.data) };
+    },
+  };
+  const platform = compile('infra/referenceData', {
+    '@ohos.util': { default: util }, '@ohos.file.fs': { default: io },
+    '@ohos.net.http': { default: http }, '@ohos.security.cryptoFramework': { default: framework },
+  });
+  const deps = { '../../domain/models/remodel': model, '../../infra/referenceData': platform };
+  const manifest = compile('features/referenceData/manifest', deps);
+  const store = compile('features/referenceData/store', { ...deps, './manifest': manifest });
+  const preferences = new Map();
+  const openApp = () => compile('features/referenceData/index', {
+    ...deps, './store': store,
+    '../../infra/storage/kv': {
+      async kvGetBool(key, fallback) { return preferences.get(key) ?? fallback; },
+      async kvSet(key, value) {
+        if (state.failPreference) throw new Error('Cannot save preference');
+        preferences.set(key, value);
+      },
+    },
+    '../../infra/appContext': { getAppContext: () => ({ filesDir: root, resourceManager: {
+      getRawFileContent: name => fs.readFileSync(path.join(main, 'resources/rawfile', name)),
+    } }) },
+    '@kit.AbilityKit': { bundleManager: { BundleFlag: { GET_BUNDLE_INFO_DEFAULT: 0 },
+      getBundleInfoForSelfSync: () => ({ versionCode: state.installedVersion }) } },
+    '@kit.PerformanceAnalysisKit': { hilog: { warn() {} } },
+  });
+  const restart = () => new store.RemodelStore(root, state.installedVersion);
+  const due = () => {
+    const file = path.join(dir, 'active.json');
+    const index = JSON.parse(fs.readFileSync(file));
+    index.checkedAt = 0;
+    fs.writeFileSync(file, JSON.stringify(index));
+    return restart();
+  };
+  return { state, dir, ui: openApp(), openApp, restart, due, manifest };
+}
+
+const first = JSON.parse(compile('../../ohosTest/ets/test/betaFixture').SIGNED_BETA_V1);
+
+test('the pinned key verifies the published revision 1 signature, independent of the clock', async t => {
+  const { manifest, state } = harness(t);
+  state.realKey = true;
+  const record = await manifest.authenticate(JSON.stringify(first), version);
+  assert.equal(record.revision, 1);
+  assert.equal(record.object.sha256, 'b27ed9216968ee142b55fab3f2f3888a0a346f58bc0dd66b9012e12779738a0d');
+  await assert.rejects(manifest.authenticate(JSON.stringify(first), 1000010), /Incompatible/);
+  await assert.rejects(manifest.authenticate(JSON.stringify({ ...first, keyId: 'preview' }), version), /signing key/);
+  await assert.rejects(manifest.authenticate(JSON.stringify({ ...first, payloadBase64: 'e30=' }), version), /signature/);
+});
+
+test('first launch never waits for the network and the page keeps a snapshot until reopened', { timeout: 5000 }, async t => {
+  const { ui, state, restart } = harness(t);
+  let unblock;
+  state.wait = new Promise(resolve => { unblock = resolve; });
+  state.release = makeRelease(1, 5);
+  ui.checkReferenceData();
+  ui.checkReferenceData();
+  const bundled = await ui.loadRemodel();
+  assert.equal(bundled.source, '随包');
+  assert.equal(bundled.data.count, source.count);
+  unblock();
+  for (let i = 0; i < 80 && (await ui.loadRemodel()).source === '随包'; i++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  const updated = await ui.loadRemodel();
+  assert.equal(updated.source, 'Beta r1');
+  assert.equal(updated.data.equipment[0].base[0], bundled.data.equipment[0].base[0] + 5);
+  assert.equal(state.requests.length, 2);
+  state.release = null;
+  const offline = restart();
+  assert.equal((await offline.snapshot()).manifest.revision, 1);
+  await offline.refresh();
+  assert.equal(state.requests.length, 2);
+});
+
+test('throttle, same-object renewal, deletion repair and missing network', async t => {
+  const { state, restart, due, dir } = harness(t);
+  state.release = makeRelease(1);
+  const initial = restart();
+  assert.equal(initial.refresh(), initial.refresh());
+  await initial.refresh();
+  await initial.refresh();
+  state.release = makeRelease(2);
+  const renewed = due();
+  await renewed.refresh();
+  assert.equal((await renewed.snapshot()).manifest.revision, 2);
+  assert.equal(state.requests.length, 3);
+  fs.unlinkSync(path.join(dir, 'objects', state.release.hash));
+  const broken = restart();
+  assert.equal(await broken.snapshot(), null);
+  await broken.refresh();
+  assert.equal(state.requests.length, 5);
+  state.release = null;
+  const offline = due();
+  await assert.rejects(offline.refresh(), /offline/);
+  await offline.refresh();
+  assert.equal((await offline.snapshot()).manifest.revision, 2);
+  assert.equal(state.requests.length, 6);
+  assert.equal(state.destroyed, 6);
+});
+
+test('expiry forces a recheck but keeps previously activated data readable offline', async t => {
+  const { state, restart, ui } = harness(t);
+  const start = Date.now();
+  const expiry = start + 60000;
+  state.release = makeRelease(1, 0, payload => { payload.expiresAt = new Date(expiry).toISOString(); });
+  await restart().refresh();
+  t.mock.method(Date, 'now', () => expiry + 1);
+  await assert.rejects(restart().refresh(), /Expired/);
+  state.release = null;
+  ui.checkReferenceData();
+  const offline = await ui.loadRemodel();
+  assert.equal(offline.source, 'Beta r1 · 已过期');
+  assert.equal(offline.data.count, source.count);
+});
+
+test('invalid or incompatible manifests cannot cause object downloads', async t => {
+  const { state, restart } = harness(t);
+  const invalid = [
+    p => { p.channel = 'stable'; },
+    p => { p.revision = 0; },
+    p => { p.expiresAt = '2000-01-01T00:00:00.000Z'; },
+    p => { p.groups.remodel.requires = ['remodel.v2']; },
+    p => { p.groups.remodel.minVersionCode = version + 1; },
+    p => { p.groups.remodel.objects.improvement.sha256 = '../../secret'; },
+    p => { p.groups.remodel.objects.improvement.bytes = 4 * 1024 * 1024 + 1; },
+  ];
+  for (const edit of invalid) {
+    state.release = makeRelease(1, 0, edit);
+    await assert.rejects(restart().refresh());
+  }
+  state.status = 302;
+  state.release = makeRelease(1);
+  await assert.rejects(restart().refresh(), /response/);
+  assert.equal(state.requests.length, invalid.length + 1);
+  assert(state.requests.every(url => url === manifestUrl));
+  assert.equal(state.requests.length, state.destroyed);
+});
+
+test('bad digests, truncated files and signed invalid recipes never replace active data', async t => {
+  const { state, restart, due } = harness(t);
+  state.release = makeRelease(1);
+  await restart().refresh();
+  state.release = makeRelease(2, 1);
+  for (const bad of [Buffer.alloc(state.release.bytes.length), Buffer.alloc(3), Buffer.alloc(state.release.bytes.length + 1)]) {
+    state.badBytes = bad;
+    await assert.rejects(due().refresh(), /response|object/);
+  }
+  state.badBytes = null;
+  state.release = makeRelease(3, 2, undefined, table => { table.equipment[0].base[0] = -1; });
+  await assert.rejects(due().refresh(), /entry/);
+  assert.equal((await restart().snapshot()).manifest.revision, 1);
+  for (const mutate of [
+    data => data.count++,
+    data => data.equipment[0].days.pop(),
+    data => data.equipment[0].secretaryCount++,
+    data => { data.equipment[1].id = data.equipment[0].id; },
+    data => { data.equipment[0].stages.find(Boolean).screw = -1; },
+  ]) {
+    const data = structuredClone(source);
+    mutate(data);
+    assert.throws(() => model.parseRemodel(JSON.stringify(data)));
+  }
+});
+
+test('an interrupted index switch preserves the previous snapshot and revision floor across restarts', async t => {
+  const { state, restart, due } = harness(t);
+  state.release = makeRelease(1);
+  await restart().refresh();
+  const next = makeRelease(2, 1);
+  state.release = next;
+  state.failRename = 'active.json';
+  await assert.rejects(due().refresh(), /interruption/);
+  assert.equal((await restart().snapshot()).manifest.revision, 1);
+  state.failRename = '';
+  for (const bad of [makeRelease(1), makeRelease(2, 3)]) {
+    state.release = bad;
+    await assert.rejects(restart().refresh(), /conflicting/);
+  }
+  state.release = next;
+  await restart().refresh();
+  assert.equal((await restart().snapshot()).manifest.revision, 2);
+});
+
+test('corrupt active data falls back, then repairs itself and keeps only two distinct snapshots', async t => {
+  const { state, restart, dir, due } = harness(t);
+  for (const rev of [1, 2, 3]) {
+    state.release = makeRelease(rev, rev);
+    await (rev === 1 ? restart() : due()).refresh();
+  }
+  assert.equal(fs.readdirSync(path.join(dir, 'objects')).length, 2);
+  fs.writeFileSync(path.join(dir, 'objects', state.release.hash), 'bad');
+  const fallback = restart();
+  assert.equal((await fallback.snapshot()).manifest.revision, 2);
+  assert.equal((await fallback.snapshot()).previous, true);
+  await fallback.refresh();
+  assert.equal((await restart().snapshot()).manifest.revision, 3);
+  fs.writeFileSync(path.join(dir, 'active.json'), '{');
+  assert.equal((await restart().snapshot()).manifest.revision, 2);
+  state.release = makeRelease(2, 2);
+  await assert.rejects(restart().refresh(), /conflicting/);
+});
+
+async function automaticCheck(app) {
+  const done = new Promise(resolve => {
+    const unsubscribe = app.observeReferenceData(() => {
+      if (app.referenceActivity()) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+  app.checkReferenceData();
+  await done;
+}
+
+test('auto-update preference survives restart and manual checks bypass throttling and backoff', { timeout: 5000 }, async t => {
+  const { ui, openApp, state, due } = harness(t);
+  state.release = makeRelease(1);
+  assert.equal((await ui.referenceStatus()).automatic, true);
+  await ui.setReferenceAutoUpdate(false);
+  const offline = openApp();
+  await automaticCheck(offline);
+  assert.equal(state.requests.length, 0);
+  assert.equal((await offline.referenceStatus()).automatic, false);
+  assert.equal((await offline.loadRemodel()).source, '随包');
+  await offline.checkReferenceNow();
+  assert.equal((await offline.loadRemodel()).source, 'Beta r1');
+  const when = (await offline.referenceStatus()).meta.checkedAt;
+  assert(when > 0);
+  state.release = null;
+  await offline.checkReferenceNow();
+  assert(offline.referenceFailed());
+  assert.equal((await offline.referenceStatus()).meta.checkedAt, when);
+  state.release = makeRelease(2, 1);
+  await offline.checkReferenceNow();
+  assert.equal((await offline.referenceStatus()).revision, 2);
+  assert.equal(state.requests.length, 5);
+  await due().snapshot();
+  const fresh = openApp();
+  await automaticCheck(fresh);
+  assert.equal(state.requests.length, 5);
+  assert.equal((await fresh.loadRemodel()).source, 'Beta r2');
+  state.failPreference = true;
+  await fresh.setReferenceAutoUpdate(true);
+  assert(fresh.referenceFailed());
+  assert.equal((await fresh.referenceStatus()).automatic, false);
+  state.failPreference = false;
+  await fresh.setReferenceAutoUpdate(true);
+  await automaticCheck(openApp());
+  assert.equal(state.requests.length, 6);
+});
+
+test('first revision can use the bundled table, skip reactivation across restarts and resume offline', async t => {
+  const { ui, openApp, state } = harness(t);
+  state.release = makeRelease(1, 5);
+  await ui.checkReferenceNow();
+  await ui.rollbackReference(1, 0);
+  assert.equal((await ui.loadRemodel()).source, '随包');
+  assert.equal((await ui.referenceStatus()).meta.skippedRevision, 1);
+  const app = openApp();
+  await app.checkReferenceNow();
+  const status = await app.referenceStatus();
+  assert.equal(status.revision, 0);
+  assert.equal(status.meta.canResume, true);
+  assert.equal(state.requests.length, 3);
+  state.release = null;
+  await app.resumeReference(1);
+  assert.equal(state.requests.length, 3);
+  assert.equal((await app.loadRemodel()).source, 'Beta r1');
+  assert.equal((await openApp().referenceStatus()).revision, 1);
+  assert.equal((await app.referenceStatus()).meta.checkedAt, status.meta.checkedAt);
+});
+
+test('a local rollback does not lower the trusted floor and only newer revisions auto-activate', async t => {
+  const { restart, due, state } = harness(t);
+  state.release = makeRelease(1);
+  const store = restart();
+  await store.refresh();
+  state.release = makeRelease(2, 1);
+  await store.refresh(true);
+  assert.equal((await store.status()).previousRevision, 1);
+  await store.rollback(2, 1);
+  const held = due();
+  assert.equal((await held.snapshot()).manifest.revision, 1);
+  await held.refresh();
+  assert.equal((await restart().status()).skippedRevision, 2);
+  for (const invalid of [makeRelease(1), makeRelease(2, 9)]) {
+    state.release = invalid;
+    await assert.rejects(restart().refresh(true), /conflicting/);
+  }
+  state.release = makeRelease(3, 2);
+  await due().refresh();
+  const latest = restart();
+  assert.equal((await latest.snapshot()).manifest.revision, 3);
+  assert.equal((await latest.status()).skippedRevision, 0);
+  assert.equal((await latest.status()).previousRevision, 1);
+});
+
+test('expired or corrupt previous objects, stale selections and failed writes do not switch data', async t => {
+  const { restart, state, dir } = harness(t);
+  const store = restart();
+  const start = Date.now();
+  const expiry = start + 60_000;
+  const first = makeRelease(1, 0, p => { p.expiresAt = new Date(expiry).toISOString(); });
+  state.release = first;
+  await store.refresh();
+  state.release = makeRelease(2, 1);
+  await store.refresh(true);
+  await assert.rejects(store.rollback(1, 0), /Source changed/);
+  state.failRename = 'active.json';
+  await assert.rejects(store.rollback(2, 1), /interruption/);
+  state.failRename = '';
+  assert.equal((await restart().snapshot()).manifest.revision, 2);
+  const clock = t.mock.method(Date, 'now', () => expiry + 1);
+  assert.equal((await store.status()).previousRevision, 0);
+  await assert.rejects(store.rollback(2, 1), /unavailable/);
+  clock.mock.restore();
+  fs.writeFileSync(path.join(dir, 'objects', first.hash), 'corrupt');
+  await assert.rejects(store.rollback(2, 1), /unavailable/);
+  assert.equal((await store.snapshot()).manifest.revision, 2);
+});
+
+test('pending and busy updates cannot be overridden by old settings actions', async t => {
+  const { state, restart } = harness(t);
+  const store = restart();
+  state.release = makeRelease(1);
+  await store.refresh();
+  await store.rollback(1, 0);
+  state.release = makeRelease(2, 1);
+  state.badBytes = Buffer.from('bad');
+  const request = store.refresh(true);
+  assert.equal(request, store.refresh(true));
+  await assert.rejects(store.resume(1), /in progress/);
+  await assert.rejects(request, /object/);
+  const after = restart();
+  assert.equal((await after.status()).pendingRevision, 2);
+  assert.equal((await after.status()).canResume, false);
+  await assert.rejects(after.resume(1), /conflicting/);
+  assert.equal(await after.snapshot(), null);
+  state.badBytes = null;
+  await after.refresh(true);
+  assert.equal((await after.snapshot()).manifest.revision, 2);
+  assert.equal((await after.status()).pendingRevision, 0);
+});
+
+if (process.env.KH_VERIFY_LIVE_BETA === '1') {
+  test('live Pages manifest and its object activate with the app public key', async t => {
+    const { restart, state } = harness(t);
+    state.realKey = state.live = true;
+    await restart().refresh();
+    const activated = await restart().snapshot();
+    assert(activated && activated.manifest.revision >= 1 && activated.data.count > 0);
+    console.log('Verified beta r' + activated.manifest.revision, activated.data.count, activated.manifest.object.sha256);
+  });
+}

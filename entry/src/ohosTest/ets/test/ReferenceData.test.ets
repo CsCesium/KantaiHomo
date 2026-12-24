@@ -1,0 +1,78 @@
+import { describe, expect, it } from '@ohos/hypium';
+import { abilityDelegatorRegistry } from '@kit.TestKit';
+import fs from '@ohos.file.fs';
+import { setAppContext } from '../../../main/ets/infra/appContext';
+import { encode, replaceBytes } from '../../../main/ets/infra/referenceData';
+import { loadRemodel } from '../../../main/ets/features/referenceData';
+import { authenticate, checkCandidate } from '../../../main/ets/features/referenceData/manifest';
+import { RemodelStore } from '../../../main/ets/features/referenceData/store';
+import { SIGNED_BETA_V1 } from './betaFixture';
+
+export default function referenceDataTest() {
+  describe('ReferenceData', () => {
+    it('accepts the Windows CNG signature with HarmonyOS cryptoFramework', 0, async () => {
+      const verified = await authenticate(SIGNED_BETA_V1, 1000011);
+      expect(verified.revision).assertEqual(1);
+      expect(verified.object.bytes).assertEqual(191731);
+      expect(verified.digest).assertEqual('0053c276d8769f1d4e5418e71fd6063841f5942944a1a8dbec7521dc0ca6f7a6');
+      checkCandidate(verified, null, verified.expiresAt - 1);
+    });
+
+    it('rejects a changed signed payload', 0, async () => {
+      let rejected = false;
+      try {
+        // Change only revision 1 to 2, leaving schema and channel valid.
+        await authenticate(SIGNED_BETA_V1.replace('cmV2aXNpb24iOjEs', 'cmV2aXNpb24iOjIs'), 1000011);
+      } catch (_) {
+        rejected = true;
+      }
+      expect(rejected).assertTrue();
+    });
+
+    it('restores a verified snapshot offline and rejects corrupt cache files', 0, async () => {
+      // The test ability runs separately from EntryAbility. Only use its own fresh temp directory.
+      const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
+      setAppContext(context);
+      const bundled = await loadRemodel();
+      expect(bundled.source).assertEqual('随包');
+      const manifest = await authenticate(SIGNED_BETA_V1, 1000011);
+      const root = await fs.mkdtemp(context.cacheDir + '/a4-cache-XXXXXX');
+      const dir = root + '/reference-data/beta/v1/';
+      const object = dir + 'objects/' + manifest.object.sha256;
+      const index = encode(JSON.stringify({ envelope: SIGNED_BETA_V1, checkedAt: 0 }));
+      try {
+        // Beta r1 was signed over the compact form of the original bundled fallback.
+        await replaceBytes(object, encode(JSON.stringify(bundled.data)));
+        await replaceBytes(dir + 'active.json', index);
+        const store = new RemodelStore(root, 1000011);
+        const cold = await store.snapshot();
+        expect(cold?.data.count).assertEqual(372);
+        expect(cold?.previous).assertFalse();
+
+        await store.rollback(1, 0);
+        const held = new RemodelStore(root, 1000011);
+        expect((await held.snapshot()) === null).assertTrue();
+        const status = await held.status();
+        expect(status.skippedRevision).assertEqual(1);
+        expect(status.canResume).assertEqual(manifest.expiresAt > Date.now());
+        if (status.canResume) {
+          await held.resume(1);
+          expect((await new RemodelStore(root, 1000011).snapshot())?.manifest.revision).assertEqual(1);
+        }
+
+        await replaceBytes(dir + 'previous.json', index);
+        await replaceBytes(dir + 'active.json', encode('{'));
+        const backup = await new RemodelStore(root, 1000011).snapshot();
+        expect(backup?.previous).assertTrue();
+        expect(backup?.manifest.revision).assertEqual(1);
+
+        await replaceBytes(object, encode('truncated'));
+        const corrupt = await new RemodelStore(root, 1000011).snapshot();
+        expect(corrupt === null).assertTrue();
+        expect((await loadRemodel()).data.count).assertEqual(bundled.data.count);
+      } finally {
+        await fs.rmdir(root);
+      }
+    });
+  });
+}

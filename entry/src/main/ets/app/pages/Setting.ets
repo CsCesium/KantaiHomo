@@ -49,6 +49,7 @@ import {
 } from '../../features/resourceCache';
 import type { ResourceCacheStats } from '../../features/resourceCache';
 import { APP_STORAGE_SHIP_MODS_ENABLED } from '../../features/shipMods/model';
+import ReferenceDataPanel from './components/ReferenceDataPanel';
 
 @Entry
 @Component
@@ -988,6 +989,9 @@ struct Setting {
       // ── Scrollable content ─────────────────────────────────────
       Scroll() {
         Column() {
+          this.SectionHeader('游戏资料更新')
+          ReferenceDataPanel()
+
           // ── SECTION: 游戏配置 ─────────────────────────────────
           this.SectionHeader('游戏配置')
 
@@ -1472,7 +1476,7 @@ struct Setting {
 
             this.DangerActionRow(
               '清除资源缓存',
-              '清理本地缓存的游戏图片 / 音频资源，不影响 Cookies',
+              '清理游戏图片和音频，不影响改修资料或 Cookies',
               '立即清除',
               () => { void this.doClearResourceCache(); }
             )
