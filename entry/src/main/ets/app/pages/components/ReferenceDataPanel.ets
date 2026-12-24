@@ -56,7 +56,7 @@ export default struct ReferenceDataPanel {
 
   private async switchSource(info: ReferenceStatus, group: GroupName = 'remodel'): Promise<void> {
     if (this.activity) return;
-    const source = group === 'quests' ? info.quests : group === 'equipment' ? info.equipment : info;
+    const source = group === 'remodel' ? info : this.sessionInfo(group);
     const meta = source.meta;
     const revision = source.revision;
     if (meta.canResume) {
@@ -69,7 +69,7 @@ export default struct ReferenceDataPanel {
       const result = await this.getUIContext().getPromptAction().showDialog({
         title: '切换到' + (previous ? ' ' : '') + target + '？',
         message: `将跳过 r${revision}，直到你手动恢复或有更高版本。` +
-          (group === 'equipment' ? '装备分类在重启应用后切换。' :
+          (group === 'expeditions' ? '远征条件在重启应用后切换。' : group === 'equipment' ? '装备分类在重启应用后切换。' :
             group === 'quests' ? '任务资料在重启应用后切换，条件变化的目标将重新计数。' : '收藏不受影响。'),
         buttons: [{ text: '取消', color: '#8095A8' }, { text: '确认切换', color: '#E0AD7A' }],
       });
@@ -91,6 +91,7 @@ export default struct ReferenceDataPanel {
   }
 
   private sessionInfo(group: GroupName): SessionStatus {
+    if (group === 'expeditions') return this.info!.expeditions;
     return group === 'quests' ? this.info!.quests : this.info!.equipment;
   }
 
@@ -101,6 +102,7 @@ export default struct ReferenceDataPanel {
         Text(title).fontSize(16).fontWeight(FontWeight.Medium).fontColor('#D3C3AC')
         Text(group === 'quests' ?
           `${this.info!.quests.count} 个任务  ·  ${this.info!.quests.formations} 个编成方案` :
+          group === 'expeditions' ? `${this.info!.expeditions.count} 项远征  ·  规则 v${this.info!.expeditions.version}` :
           `${this.info!.equipment.count} 个分类  ·  规则 v${this.info!.equipment.version}`)
           .fontSize(12).fontColor('#8BA5B6')
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -125,7 +127,7 @@ export default struct ReferenceDataPanel {
       Button(this.sessionInfo(group).meta.canResume ? '恢复' + title + ' r' + this.sessionInfo(group).meta.skippedRevision :
         (this.sessionInfo(group).meta.previousRevision ? '回退' + title + '到 r' + this.sessionInfo(group).meta.previousRevision :
           '使用随包' + title), { type: ButtonType.Normal })
-        .id(group === 'quests' ? 'reference-quest-switch' : 'reference-equipment-switch')
+        .id(group === 'quests' ? 'reference-quest-switch' : 'reference-' + group + '-switch')
         .width('100%').height(38).borderRadius(8)
         .fontSize(14).fontColor('#A3BACB').backgroundColor('#0E1820')
         .border({ width: 1, color: '#284459' }).enabled(!this.activity)
@@ -153,6 +155,8 @@ export default struct ReferenceDataPanel {
     this.SessionGroup('quests', '任务资料')
     Divider().color('#1C3348')
     this.SessionGroup('equipment', '装备分类')
+    Divider().color('#1C3348')
+    this.SessionGroup('expeditions', '远征条件')
     Divider().color('#1C3348')
     Row({ space: 12 }) {
       Column({ space: 4 }) {

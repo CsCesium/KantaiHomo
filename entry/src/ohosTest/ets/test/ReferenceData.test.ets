@@ -3,7 +3,10 @@ import { abilityDelegatorRegistry } from '@kit.TestKit';
 import fs from '@ohos.file.fs';
 import { setAppContext } from '../../../main/ets/infra/appContext';
 import { encode, replaceBytes } from '../../../main/ets/infra/referenceData';
-import { bundledEquipment, bundledQuests, loadRemodel } from '../../../main/ets/features/referenceData';
+import { bundledEquipment, bundledExpeditions, bundledQuests, loadRemodel } from '../../../main/ets/features/referenceData';
+import { evaluateExpedition, expeditionConditionLines } from '../../../main/ets/features/expedition/expeditionCheck';
+import { ExpeditionTable, validateExpeditions } from '../../../main/ets/features/expedition/expeditionRules';
+import { expeditionFleet } from './expeditionFixture';
 import { EquipmentIndex } from '../../../main/ets/features/panel/equipmentClassification';
 import type { EquipmentRules } from '../../../main/ets/features/panel/equipmentRules';
 import { validateQuestTables } from '../../../main/ets/features/quests/tables';
@@ -14,6 +17,22 @@ import { SIGNED_BETA_V1 } from './betaFixture';
 
 export default function referenceDataTest() {
   describe('ReferenceData', () => {
+    it('checks and displays expedition alternatives with a local synthetic fleet', 0, async () => {
+      setAppContext(abilityDelegatorRegistry.getAbilityDelegator().getAppContext());
+      const table = await bundledExpeditions();
+      expect(table.missions.length).assertEqual(65);
+      const copy = JSON.parse(JSON.stringify(table)) as ExpeditionTable;
+      const req = copy.missions.find(row => row.id === 4)!;
+      const fleet = expeditionFleet();
+      expect(evaluateExpedition(req, 2, fleet).ok).assertTrue();
+      expect(expeditionConditionLines(req).filter(line => line.startsWith('方案')).length).assertEqual(6);
+      req.required_shiptype_schemes = [[{ shiptype: [2], count: 3 }]];
+      validateExpeditions(copy);
+      expect(evaluateExpedition(req, 2, fleet).ok).assertFalse();
+      expect(expeditionConditionLines(req).join(' ').includes('驱逐3')).assertTrue();
+      expect(evaluateExpedition(table.missions.find(row => row.id === 4)!, 2, fleet).ok).assertTrue();
+    });
+
     it('builds isolated equipment indexes and rejects conflicting resistance tiers', 0, async () => {
       setAppContext(abilityDelegatorRegistry.getAbilityDelegator().getAppContext());
       const rules = await bundledEquipment();

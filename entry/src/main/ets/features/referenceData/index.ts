@@ -7,12 +7,16 @@ import { kvGetBool, kvSet } from '../../infra/storage/kv';
 import { QuestTables, validateQuestTables } from '../quests/tables';
 import { bundledEquipmentRules, EquipmentRules } from '../panel/equipmentRules';
 import { installEquipmentClassification } from '../panel/equipmentClassification';
+import { ExpeditionTable, validateExpeditions } from '../expedition/expeditionRules';
 import type { GroupName } from './manifest';
-import { EquipmentStore, QuestStore, refreshAll, RemodelStore, Snapshot, StoreStatus } from './store';
+import { EquipmentStore, ExpeditionStore, QuestStore, refreshAll, RemodelStore, Snapshot, StoreStatus } from './store';
 
 let store: RemodelStore | null = null;
 let questStore: QuestStore;
 let equipmentStore: EquipmentStore;
+let expeditionStore: ExpeditionStore;
+let expeditionSession: Promise<Snapshot<ExpeditionTable> | null>;
+let expeditionFallback: Promise<ExpeditionTable> | null = null;
 let equipmentSession: Promise<Snapshot<EquipmentRules> | null>;
 let equipmentFallback: Promise<EquipmentRules> | null = null;
 let session: Promise<Snapshot<QuestTables> | null>;
@@ -27,6 +31,7 @@ export interface ReferenceStatus {
   automatic: boolean;
   quests: QuestStatus;
   equipment: SessionStatus;
+  expeditions: SessionStatus;
   revision: number;
   source: string;
   count: number;
@@ -54,9 +59,11 @@ function manager(): RemodelStore {
     store = new RemodelStore(getAppContext().filesDir, info.versionCode);
     questStore = new QuestStore(getAppContext().filesDir, info.versionCode);
     equipmentStore = new EquipmentStore(getAppContext().filesDir, info.versionCode);
+    expeditionStore = new ExpeditionStore(getAppContext().filesDir, info.versionCode);
     // Pin the disk snapshot before any download, even if the first quest API arrives much later.
     session = questStore.snapshot();
     equipmentSession = equipmentStore.snapshot();
+    expeditionSession = expeditionStore.snapshot();
   }
   return store;
 }
@@ -97,7 +104,7 @@ export function checkReferenceData(): void {
   try {
     const data = manager();
     void perform('正在检查更新…', '部分资料检查失败，已保留对应的本地版本。', async () => {
-      if (await kvGetBool(AUTO_UPDATE, true)) await refreshAll(data, questStore, equipmentStore);
+      if (await kvGetBool(AUTO_UPDATE, true)) await refreshAll([data, questStore, equipmentStore, expeditionStore]);
       return '';
     });
   } catch (_) {
@@ -192,6 +199,37 @@ async function equipmentStatus(): Promise<SessionStatus> {
   };
 }
 
+async function readBundledExpeditions(): Promise<ExpeditionTable> {
+  const raw = await getAppContext().resourceManager.getRawFileContent('data/expedition_req.json');
+  return validateExpeditions(JSON.parse(utf8(raw)) as ExpeditionTable);
+}
+
+export function bundledExpeditions(): Promise<ExpeditionTable> {
+  if (!expeditionFallback) expeditionFallback = readBundledExpeditions().catch((error: Error) => {
+    expeditionFallback = null;
+    throw error;
+  });
+  return expeditionFallback;
+}
+
+export async function loadExpeditions(): Promise<ExpeditionTable> {
+  manager();
+  const pinned = await expeditionSession;
+  return pinned?.data ?? await bundledExpeditions();
+}
+
+async function expeditionStatus(): Promise<SessionStatus> {
+  const table = await loadExpeditions();
+  const pinned = await expeditionSession;
+  const active = await expeditionStore.snapshot();
+  return {
+    source: sessionSource(pinned), count: table.missions.length, version: String(table.version),
+    revision: active?.manifest.revision ?? 0,
+    next: active?.manifest.revision === pinned?.manifest.revision ? '' : sessionSource(active),
+    meta: await expeditionStore.status(),
+  };
+}
+
 export async function referenceStatus(): Promise<ReferenceStatus> {
   const data = manager();
   const automatic = await kvGetBool(AUTO_UPDATE, true);
@@ -201,6 +239,7 @@ export async function referenceStatus(): Promise<ReferenceStatus> {
     automatic, revision: local?.manifest.revision ?? 0, source: view.source,
     count: view.data.count, date: view.data.fetchedAt, expiresAt: local?.manifest.expiresAt ?? 0,
     meta: await data.status(), quests: await questStatus(), equipment: await equipmentStatus(),
+    expeditions: await expeditionStatus(),
   };
 }
 
@@ -215,15 +254,14 @@ export function checkReferenceNow(): Promise<void> {
   return perform('正在检查更新…', '部分资料检查或验证失败，已保留对应的本地版本。请稍后重试。', async () => {
     const data = manager();
     const before = await data.snapshot();
-    await refreshAll(data, questStore, equipmentStore, true);
+    await refreshAll([data, questStore, equipmentStore, expeditionStore], true);
     const after = await data.snapshot();
     const skipped = (await data.status()).skippedRevision;
-    const quest = await questStatus();
-    const equipment = await equipmentStatus();
-    if (quest.next || equipment.next) {
-      const pending = quest.next && equipment.next ? '任务资料和装备分类' : quest.next ? '任务资料' : '装备分类';
-      return pending + '将在完全退出应用后重新启动时切换。';
-    }
+    const pending: string[] = [];
+    if ((await questStatus()).next) pending.push('任务资料');
+    if ((await equipmentStatus()).next) pending.push('装备分类');
+    if ((await expeditionStatus()).next) pending.push('远征条件');
+    if (pending.length) return pending.join('、') + '将在完全退出应用后重新启动时切换。';
     if (skipped) return '已跳过 r' + skipped + '，没有更新的版本。';
     if (before?.manifest.revision === after?.manifest.revision) return '已是最新版本。';
     return '已更新至 Beta r' + after?.manifest.revision + '，重新打开改修页生效。';
@@ -232,6 +270,11 @@ export function checkReferenceNow(): Promise<void> {
 
 export function rollbackReference(from: number, to: number, group: GroupName = 'remodel'): Promise<void> {
   return perform('正在切换资料…', '回退失败，已保留当前资料。', async () => {
+    if (group === 'expeditions') {
+      if (!to) await bundledExpeditions();
+      await expeditionStore.rollback(from, to);
+      return '已切换远征条件，重新启动应用后生效。';
+    }
     if (group === 'equipment') {
       if (!to) await bundledEquipment();
       await equipmentStore.rollback(from, to);
@@ -250,6 +293,10 @@ export function rollbackReference(from: number, to: number, group: GroupName = '
 
 export function resumeReference(revision: number, group: GroupName = 'remodel'): Promise<void> {
   return perform('正在验证资料…', '无法恢复此版本，请重新检查更新。', async () => {
+    if (group === 'expeditions') {
+      await expeditionStore.resume(revision);
+      return '已恢复远征条件，重新启动应用后生效。';
+    }
     if (group === 'equipment') {
       await equipmentStore.resume(revision);
       return '已恢复装备分类，重新启动应用后生效。';

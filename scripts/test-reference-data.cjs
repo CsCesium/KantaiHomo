@@ -30,6 +30,8 @@ function compile(file, imports = {}, probes = '') {
 
 const model = compile('domain/models/remodel');
 const equipmentRules = compile('features/panel/equipmentRules');
+const expeditionRules = compile('features/expedition/expeditionRules');
+const expeditionTable = require('../entry/src/main/resources/rawfile/data/expedition_req.json');
 const originalEquipment = require('../entry/src/main/resources/rawfile/data/equipment_classification.json');
 const panelModule = () => compile('features/panel/equipmentClassification', { './equipmentRules': equipmentRules });
 const base = 'https://cscesium.github.io/KantaiHomo-Resources-Pages/';
@@ -91,6 +93,11 @@ function harness(t) {
         if (!state.release) throw new Error('offline');
         const { bytes, hash, envelope } = state.release;
         const manifest = url === manifestUrl;
+        if (state.release.expeditionHash && url === base + 'objects/sha256/' + state.release.expeditionHash) {
+          assert.equal(options.maxLimit, state.release.expeditions.length);
+          const data = state.badExpedition || state.release.expeditions;
+          return { responseCode: 200, result: Uint8Array.from(data).buffer };
+        }
         if (state.release.equipmentHash && url === base + 'objects/sha256/' + state.release.equipmentHash) {
           assert.equal(options.maxLimit, state.release.rules.length);
           const data = state.badEquipment || state.release.rules;
@@ -142,6 +149,7 @@ function harness(t) {
     '@ohos.net.http': { default: http }, '@ohos.security.cryptoFramework': { default: framework },
   });
   const deps = { '../../domain/models/remodel': model, '../../infra/referenceData': platform,
+    '../expedition/expeditionRules': expeditionRules,
     '../quests/tables': compile('features/quests/tables'), '../panel/equipmentRules': equipmentRules };
   const manifest = compile('features/referenceData/manifest', deps);
   const store = compile('features/referenceData/store', { ...deps, './manifest': manifest });
@@ -732,6 +740,84 @@ test('bad equipment payloads and incompatible capabilities do not replace or blo
   assert.equal((await openApp().referenceStatus()).equipment.source, '随包');
 });
 
+function expeditionRelease(revision, edit = () => {}, editGroup = () => {}) {
+  const data = structuredClone(expeditionTable);
+  edit(data);
+  const expeditions = Buffer.from(JSON.stringify(data));
+  const expeditionHash = sha(expeditions);
+  const release = makeRelease(revision, 0, payload => {
+    const group = { schema: 1, requires: ['expeditions.v1'], minVersionCode: version,
+      sourceVersion: String(data.version), objects: { requirements: { bytes: expeditions.length, sha256: expeditionHash } } };
+    editGroup(group);
+    payload.groups.expeditions = group;
+  });
+  return { ...release, expeditions, expeditionHash };
+}
+
+test('one expedition snapshot for both consumers, with offline rollback and cold-start activation', async t => {
+  const { state, openApp, ui } = harness(t);
+  state.release = makeRelease(1);
+  await ui.checkReferenceNow();
+  const bundled = await ui.loadExpeditions();
+  assert.equal((await ui.referenceStatus()).expeditions.source, '随包');
+  state.release = expeditionRelease(2, d => { d.version++; d.missions[0].morale_min = 42; });
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.equal(state.requests.length, 4);
+  assert.equal(await ui.loadExpeditions(), bundled);
+  assert.equal((await ui.referenceStatus()).expeditions.next, 'Beta r2');
+  const active = openApp();
+  await automaticCheck(active);
+  assert.equal(state.requests.length, 4);
+  const mission = await active.loadExpeditions();
+  assert.equal((await active.loadExpeditions()), mission);
+  assert.equal(mission.missions[0].morale_min, 42);
+  assert.equal((await active.referenceStatus()).expeditions.version, String(mission.version));
+  state.release = expeditionRelease(3);
+  await active.checkReferenceNow();
+  assert.equal((await active.referenceStatus()).expeditions.meta.previousRevision, 2);
+  await active.rollbackReference(3, 2, 'expeditions');
+  const held = openApp();
+  await held.checkReferenceNow();
+  assert.equal((await held.loadExpeditions()).missions[0].morale_min, 42);
+  assert.equal((await held.referenceStatus()).revision, 3);
+  assert.equal((await held.referenceStatus()).expeditions.meta.skippedRevision, 3);
+  state.release = null;
+  await held.resumeReference(3, 'expeditions');
+  assert.equal((await openApp().referenceStatus()).expeditions.revision, 3);
+});
+
+test('bad expedition updates preserve prior conditions and independent remodel updates', async t => {
+  const { state, ui, openApp, dir } = harness(t);
+  state.release = expeditionRelease(2);
+  const hash = state.release.expeditionHash;
+  await ui.checkReferenceNow();
+  for (const bad of [
+    expeditionRelease(3, d => d.missions[0].big_success = null),
+    expeditionRelease(4, d => d.missions[0].required_shiptype_schemes = [[]]),
+    expeditionRelease(5, undefined, g => g.sourceVersion = '99'),
+    expeditionRelease(6, undefined, g => g.requires = ['expeditions.v2']),
+    expeditionRelease(7, undefined, g => g.objects.requirements.bytes = 524289),
+  ]) {
+    state.release = bad;
+    await ui.checkReferenceNow();
+    assert(ui.referenceFailed());
+    assert.equal((await openApp().referenceStatus()).expeditions.revision, 2);
+  }
+  assert.equal((await ui.referenceStatus()).revision, 7);
+  state.release = expeditionRelease(8, d => d.version++);
+  state.badExpedition = Buffer.from('truncated');
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).expeditions.meta.pendingRevision, 8);
+  state.badExpedition = null;
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).expeditions.revision, 8);
+  fs.writeFileSync(path.join(dir, 'expeditions/objects', state.release.expeditionHash), 'corrupt');
+  assert.equal((await openApp().referenceStatus()).expeditions.revision, 2);
+  fs.writeFileSync(path.join(dir, 'expeditions/objects', hash), 'corrupt');
+  assert.equal((await openApp().referenceStatus()).expeditions.source, '随包');
+});
+
 // Optional local interoperability check, using the exact payload from the sibling publisher.
 if (process.env.KH_RESOURCE_REPO) {
   test('the resource project produces a beta payload this client can install', async t => {
@@ -741,18 +827,23 @@ if (process.env.KH_RESOURCE_REPO) {
     const quests = await (await fromRepo('quests')).readQuests();
     const data = await (await fromRepo('remodel')).readRemodel();
     const equipment = await (await fromRepo('equipment')).readEquipment();
-    const { objects: [bytes, tables, rules], payload } = makePayload(data, 'beta', 2, Date.now(), quests, equipment);
+    const missions = await (await fromRepo('expeditions')).readExpeditions();
+    const { objects: [bytes, tables, rules, expeditions], payload } =
+      makePayload(data, 'beta', 2, Date.now(), quests, equipment, missions);
     const { state, ui, openApp } = harness(t);
     state.release = { bytes, hash: sha(bytes), tables, questHash: sha(tables), rules, equipmentHash: sha(rules),
+      expeditions, expeditionHash: sha(expeditions),
       envelope: Buffer.from(JSON.stringify({
       keyId: 'beta-bd64ce495cc35418', payloadBase64: payload.toString('base64'),
       signatureBase64: crypto.sign('sha256', payload, keys.privateKey).toString('base64'),
     })) };
     await ui.checkReferenceNow();
     assert.equal(ui.referenceFailed(), false);
-    assert.equal(state.requests.length, 4);
+    assert.equal(state.requests.length, 5);
     const app = openApp();
     assert.equal((await app.referenceStatus()).quests.revision, 2);
+    assert.equal((await app.referenceStatus()).expeditions.revision, 2);
+    assert.equal(JSON.stringify(await app.loadExpeditions()), expeditions.toString());
     assert.equal((await app.referenceStatus()).equipment.revision, 2);
     assert.equal((await app.referenceStatus()).equipment.version, String(equipment.version));
     assert.equal(JSON.stringify(await app.loadQuestTables()), tables.toString());
