@@ -78,10 +78,13 @@ export function predictRoute(map: RouteMap, fleet: RouteFleet | null,
   const result: Prediction = { nodes, edges, paths };
   if (!fleet || !fleet.size) return result;
   const active = fleet;
+  // The complete v1 graph has at most 285 visits per map before fleet filtering.
+  let remainingVisits = 2048;
 
   // The virtual origin ('') picks a start; node '1' may itself be a fork.
   // Keep paths separate through merges, e.g. 4-5 H tests whether F was visited.
   function visit(path: string[], probability: number | null): Reach {
+    if (--remainingVisits < 0 || path.length > 64) throw Error('Route search limit exceeded');
     const id = path[path.length - 1] ?? '';
     const node = nodes.find(n => n.id === id);
     const outgoing = edges.filter(e => e.from === id);

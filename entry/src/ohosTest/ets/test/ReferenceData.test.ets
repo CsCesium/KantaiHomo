@@ -2,7 +2,7 @@ import { describe, expect, it } from '@ohos/hypium';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
 import fs from '@ohos.file.fs';
 import { setAppContext } from '../../../main/ets/infra/appContext';
-import { encode, replaceBytes } from '../../../main/ets/infra/referenceData';
+import { encode, replaceBytes, utf8 } from '../../../main/ets/infra/referenceData';
 import { bundledEquipment, bundledExpeditions, bundledQuests, loadRemodel } from '../../../main/ets/features/referenceData';
 import { evaluateExpedition, expeditionConditionLines } from '../../../main/ets/features/expedition/expeditionCheck';
 import { ExpeditionTable, validateExpeditions } from '../../../main/ets/features/expedition/expeditionRules';
@@ -11,12 +11,27 @@ import { EquipmentIndex } from '../../../main/ets/features/panel/equipmentClassi
 import type { EquipmentRules } from '../../../main/ets/features/panel/equipmentRules';
 import { validateQuestTables } from '../../../main/ets/features/quests/tables';
 import { QuestCounter } from '../../../main/ets/features/quests/counter';
-import { authenticate, checkCandidate } from '../../../main/ets/features/referenceData/manifest';
+import { authenticate, checkCandidate, parseRouteAtlas } from '../../../main/ets/features/referenceData/manifest';
 import { RemodelStore } from '../../../main/ets/features/referenceData/store';
 import { SIGNED_BETA_V1 } from './betaFixture';
 
 export default function referenceDataTest() {
   describe('ReferenceData', () => {
+    it('accepts new local encounter counts and rejects a modified route graph', 0, async () => {
+      const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
+      const bytes = await context.resourceManager.getRawFileContent('data/routes.json');
+      const atlas = await parseRouteAtlas(utf8(bytes));
+      expect(atlas.maps.length).assertEqual(37);
+      const sample = atlas.maps[0].nodes[1].enemies[0];
+      sample.count++;
+      const updated = await parseRouteAtlas(JSON.stringify(atlas));
+      expect(updated.maps[0].nodes[1].enemies[0].count).assertEqual(sample.count);
+      atlas.maps[0].nodes[1].x++;
+      let rejected = false;
+      try { await parseRouteAtlas(JSON.stringify(atlas)); } catch (_) { rejected = true; }
+      expect(rejected).assertTrue();
+    });
+
     it('checks and displays expedition alternatives with a local synthetic fleet', 0, async () => {
       setAppContext(abilityDelegatorRegistry.getAbilityDelegator().getAppContext());
       const table = await bundledExpeditions();

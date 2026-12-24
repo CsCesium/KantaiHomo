@@ -1,5 +1,4 @@
-import util from '@ohos.util';
-import { common } from '@kit.AbilityKit';
+import { loadRoutes } from '../../../../features/referenceData';
 import { Formation, FormationNameJP } from '../../../../domain/models/enums/battle';
 import { getCombinedFleetType, getGameServerUrl, getMapGauges, subscribeGameState } from '../../../../features/state';
 import { firstFleet } from '../../../../features/routePrediction/firstFleet';
@@ -67,10 +66,9 @@ export default struct RoutePredictionPage {
   private async load(): Promise<void> {
     this.error = '';
     try {
-      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      const data = await context.resourceManager.getRawFileContent('data/routes.json');
+      const atlas = await loadRoutes();
       if (!this.unsubscribe) return;
-      this.atlas = JSON.parse(util.TextDecoder.create('utf-8').decodeToString(data)) as RouteAtlas;
+      this.atlas = atlas;
       await this.refresh();
       await pendingMapSave;
       const saved = await kvGetString(this.mapPreference()).catch(() => '');
@@ -124,7 +122,14 @@ export default struct RoutePredictionPage {
 
   private recalculate(keep: string): void {
     if (!this.current) return;
-    const result = predictRoute(this.current, this.fleet, this.choices, this.stage);
+    let result: Prediction;
+    try {
+      result = predictRoute(this.current, this.fleet, this.choices, this.stage);
+    } catch (_) {
+      this.error = '航线无法计算，请重新打开航线页或切换资料版本。';
+      return;
+    }
+    this.error = '';
     this.prediction = result;
     this.pending = result.nodes.filter(n => n.type === 91 && n.probability !== 0 && !this.choices.has(n.id))
       .map(n => n.id);

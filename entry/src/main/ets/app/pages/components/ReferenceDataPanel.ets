@@ -54,6 +54,14 @@ export default struct ReferenceDataPanel {
     }
   }
 
+  private switchHint(group: GroupName): string {
+    if (group === 'routes') return '重新打开航线页后切换，不影响已选地图。';
+    if (group === 'expeditions') return '远征条件在重启应用后切换。';
+    if (group === 'equipment') return '装备分类在重启应用后切换。';
+    if (group === 'quests') return '任务资料在重启应用后切换，条件变化的目标将重新计数。';
+    return '收藏不受影响。';
+  }
+
   private async switchSource(info: ReferenceStatus, group: GroupName = 'remodel'): Promise<void> {
     if (this.activity) return;
     const source = group === 'remodel' ? info : this.sessionInfo(group);
@@ -69,8 +77,7 @@ export default struct ReferenceDataPanel {
       const result = await this.getUIContext().getPromptAction().showDialog({
         title: '切换到' + (previous ? ' ' : '') + target + '？',
         message: `将跳过 r${revision}，直到你手动恢复或有更高版本。` +
-          (group === 'expeditions' ? '远征条件在重启应用后切换。' : group === 'equipment' ? '装备分类在重启应用后切换。' :
-            group === 'quests' ? '任务资料在重启应用后切换，条件变化的目标将重新计数。' : '收藏不受影响。'),
+          this.switchHint(group),
         buttons: [{ text: '取消', color: '#8095A8' }, { text: '确认切换', color: '#E0AD7A' }],
       });
       if (result.index === 1 && this.unsubscribe && !this.activity) {
@@ -91,6 +98,7 @@ export default struct ReferenceDataPanel {
   }
 
   private sessionInfo(group: GroupName): SessionStatus {
+    if (group === 'routes') return this.info!.routes;
     if (group === 'expeditions') return this.info!.expeditions;
     return group === 'quests' ? this.info!.quests : this.info!.equipment;
   }
@@ -100,7 +108,8 @@ export default struct ReferenceDataPanel {
     Row({ space: 10 }) {
       Column({ space: 4 }) {
         Text(title).fontSize(16).fontWeight(FontWeight.Medium).fontColor('#D3C3AC')
-        Text(group === 'quests' ?
+        Text(group === 'routes' ? `${this.info!.routes.count} 张地图  ·  采样截至 ${this.info!.routes.version}` :
+          group === 'quests' ?
           `${this.info!.quests.count} 个任务  ·  ${this.info!.quests.formations} 个编成方案` :
           group === 'expeditions' ? `${this.info!.expeditions.count} 项远征  ·  规则 v${this.info!.expeditions.version}` :
           `${this.info!.equipment.count} 个分类  ·  规则 v${this.info!.equipment.version}`)
@@ -157,6 +166,8 @@ export default struct ReferenceDataPanel {
     this.SessionGroup('equipment', '装备分类')
     Divider().color('#1C3348')
     this.SessionGroup('expeditions', '远征条件')
+    Divider().color('#1C3348')
+    this.SessionGroup('routes', '航线资料')
     Divider().color('#1C3348')
     Row({ space: 12 }) {
       Column({ space: 4 }) {

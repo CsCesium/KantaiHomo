@@ -3,8 +3,9 @@ import { download, encode, pruneObjects, readBytes, replaceBytes, utf8 } from '.
 import type { QuestTables } from '../quests/tables';
 import type { EquipmentRules } from '../panel/equipmentRules';
 import type { ExpeditionTable } from '../expedition/expeditionRules';
+import type { RouteAtlas } from '../routePrediction/model';
 import { authenticate, BETA_ROOT, Channel, checkCandidate, Manifest, MANIFEST_URL, MAX_MANIFEST,
-  GroupName, readChannel, selectGroup, verifyEquipment, verifyExpeditions, verifyQuests, verifyTable } from './manifest';
+  GroupName, readChannel, selectGroup, verifyEquipment, verifyExpeditions, verifyQuests, verifyRoutes, verifyTable } from './manifest';
 
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
 const RETRY_DELAY = 5 * 60 * 1000;
@@ -277,6 +278,12 @@ export class EquipmentStore extends ReferenceStore<EquipmentRules> {
 export class ExpeditionStore extends ReferenceStore<ExpeditionTable> {
   constructor(filesDir: string, versionCode: number) {
     super(filesDir, versionCode, 'expeditions', verifyExpeditions);
+  }
+}
+
+export class RouteStore extends ReferenceStore<RouteAtlas> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'routes', verifyRoutes);
   }
 }
 

@@ -1,8 +1,10 @@
 import { ImprovementFile, parseRemodel, positive } from '../../domain/models/remodel';
-import { decodeBase64, sha256, utf8, verifyP256 } from '../../infra/referenceData';
+import { decodeBase64, encode, sha256, utf8, verifyP256 } from '../../infra/referenceData';
 import { QuestTables, validateQuestTables } from '../quests/tables';
 import { EquipmentRules, validateEquipment } from '../panel/equipmentRules';
 import { ExpeditionTable, validateExpeditions } from '../expedition/expeditionRules';
+import type { RouteAtlas } from '../routePrediction/model';
+import { ROUTE_TOPOLOGY, routeTopologyText, validateRouteData } from '../routePrediction/atlasRules';
 
 export const BETA_ROOT = 'https://cscesium.github.io/KantaiHomo-Resources-Pages/';
 export const MANIFEST_URL = BETA_ROOT + 'channels/beta/v1/manifest.json';
@@ -10,9 +12,10 @@ export const MAX_MANIFEST = 32 * 1024;
 const MAX_OBJECT = 4 * 1024 * 1024;
 const MAX_EQUIPMENT = 128 * 1024;
 const MAX_EXPEDITIONS = 512 * 1024;
-export type GroupName = 'remodel' | 'quests' | 'equipment' | 'expeditions';
+const LIMITS: Record<string, number> = { equipment: MAX_EQUIPMENT, expeditions: MAX_EXPEDITIONS, routes: 1024 * 1024 };
+export type GroupName = 'remodel' | 'quests' | 'equipment' | 'expeditions' | 'routes';
 const OBJECT_NAMES: Record<string, string> = {
-  remodel: 'improvement', quests: 'tables', equipment: 'classification', expeditions: 'requirements',
+  remodel: 'improvement', quests: 'tables', equipment: 'classification', expeditions: 'requirements', routes: 'atlas',
 };
 // SPKI DER from the private resource project's keys/beta.spki.base64, never from the download site.
 const PUBLIC_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERJnnex2J6YYSTij6wRKie3zMrXM0GujOct45dMGMI9PGgDIcKs6iEoNhcPqEE7BSMOX+nfNhRbbV1lT1rGwTQg==';
@@ -35,6 +38,7 @@ interface Group {
   requires: string[];
   sourceDate?: string;
   sourceVersion?: string;
+  topology?: string;
   objects: Record<string, ObjectInfo>;
 }
 
@@ -43,6 +47,7 @@ interface Groups {
   quests?: Group;
   equipment?: Group;
   expeditions?: Group;
+  routes?: Group;
 }
 
 interface Payload {
@@ -95,7 +100,8 @@ export function selectGroup(channel: Channel, versionCode: number, name: GroupNa
     !sourceDate || typeof sourceDate !== 'string' ||
     Object.keys(group.objects).length !== 1) throw new Error('Incompatible ' + name + ' group');
   const object = group.objects[OBJECT_NAMES[name]];
-  const limit = name === 'equipment' ? MAX_EQUIPMENT : name === 'expeditions' ? MAX_EXPEDITIONS : MAX_OBJECT;
+  if (name === 'routes' && group.topology !== ROUTE_TOPOLOGY) throw new Error('Incompatible route topology');
+  const limit = LIMITS[name] ?? MAX_OBJECT;
   if (!object || !positive(object.bytes) || object.bytes > limit || typeof object.sha256 !== 'string' ||
     !/^[0-9a-f]{64}$/.test(object.sha256)) throw new Error('Invalid object descriptor');
   return {
@@ -145,4 +151,17 @@ export async function verifyExpeditions(record: Manifest, bytes: Uint8Array): Pr
   const table = validateExpeditions(JSON.parse(await verifiedText(record, bytes)) as ExpeditionTable);
   if (String(table.version) !== record.sourceDate) throw new Error('Unexpected expedition version');
   return table;
+}
+
+export async function parseRouteAtlas(text: string): Promise<RouteAtlas> {
+  const atlas = validateRouteData(JSON.parse(text) as RouteAtlas);
+  // Recompute from the actual graph. A matching declaration alone cannot authorize new routes.
+  if (await sha256(encode(routeTopologyText(atlas))) !== ROUTE_TOPOLOGY) throw new Error('Unexpected route topology');
+  return atlas;
+}
+
+export async function verifyRoutes(record: Manifest, bytes: Uint8Array): Promise<RouteAtlas> {
+  const atlas = await parseRouteAtlas(await verifiedText(record, bytes));
+  if (atlas.end !== record.sourceDate) throw new Error('Unexpected route end date');
+  return atlas;
 }

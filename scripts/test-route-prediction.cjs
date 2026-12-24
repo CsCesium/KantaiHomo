@@ -103,7 +103,7 @@ function overlayHost(overrides = {}) {
     .replace('@ComponentV2', '').replace('export default struct', 'class').replace(/@(Event|Local) /g, '') + '}';
   const js = ts.transpileModule(definition, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
   const data = { ...load(path.join(routes, 'display')), predictRoute, branchGuide,
-    util: { TextDecoder: { create: () => ({ decodeToString: value => value }) } },
+    loadRoutes: async () => structuredClone(atlas),
     Scroller: class {}, getGameServerUrl: () => null, getCombinedFleetType: () => 0,
     getActiveUserKey: () => 'default', kvGetString: async () => '', kvSet: async () => {},
     firstFleet: async () => null, getMapGauges: () => [{mapId: 56, gaugeNum: 3}],
@@ -113,9 +113,6 @@ function overlayHost(overrides = {}) {
 
 async function openOverlay(Overlay = overlayHost()) {
   const page = new Overlay();
-  page.getUIContext = () => ({ getHostContext: () => ({
-    resourceManager: { getRawFileContent: async () => JSON.stringify(atlas) },
-  }) });
   const loadPage = page.load.bind(page);
   let loading;
   page.load = () => (loading = loadPage());
@@ -241,9 +238,43 @@ test('6-2 keeps the arrival at K certain even when the earlier scouting roll has
   assert.equal(subs.edges.find(e => e.from === 'C' && e.to === 'E').probability, 1);
 });
 
+test('a new atlas appears on reopening without changing the current page or saved map', async () => {
+  let snapshot = structuredClone(atlas);
+  const Overlay = overlayHost({ loadRoutes: async () => snapshot, kvGetString: async () => '1-1' });
+  const page = await openOverlay(Overlay);
+  page.select('A');
+  const original = page.encounters;
+  snapshot = structuredClone(snapshot);
+  snapshot.maps[0].nodes[1].enemies[0].count += 123;
+  page.select('A');
+  assert.equal(page.encounters, original);
+  page.aboutToDisappear();
+  const second = await openOverlay(Overlay);
+  second.select('A');
+  assert.equal(second.encounters, original + 123);
+});
+
+test('route search rejects excessive expansion and depth without returning partial probabilities', () => {
+  const graph = { id: '9-9', breakpoints: [], nodes: [], edges: [] };
+  let previous = [''];
+  for (let i = 0; i < 12; i++) {
+    const next = ['A' + i, 'B' + i];
+    for (const to of next) {
+      graph.nodes.push({ id: to, type: 1, enemies: [] });
+      for (const from of previous) graph.edges.push({ id: graph.edges.length, from, to });
+    }
+    previous = next;
+  }
+  assert.throws(() => predictRoute(graph, fleet('DD')), /search limit/);
+  const chain = Array.from({ length: 65 }, (_, i) => ({ id: i, from: i ? String(i) : '', to: String(i+1) }));
+  assert.throws(() => predictRoute({ ...graph, edges: chain }, fleet('DD')), /search limit/);
+});
+
 test('every stage terminates, every chosen edge exists, and fully quantified paths conserve probability', () => {
   const groups = ['DD', 'DE DE DE DE', 'CL DD DD DD DD', 'SS SS SS SS SS AS',
     'FBB FBB CV CL DD DD', 'CV CVL CL DD DD DD', 'CA CAV DD DD CL AV', 'CV CV CV CV CV CV'];
+  const changed = structuredClone(atlas);
+  for (const m of changed.maps) for (const n of m.nodes) for (const e of n.enemies) e.count++;
   for (const m of atlas.maps) {
     for (let stage = 1; stage <= m.breakpoints.length + 1; stage++) {
       const choices = new Map();
@@ -256,6 +287,10 @@ test('every stage terminates, every chosen edge exists, and fully quantified pat
         for (const speed of [5, 10, 15, 20]) {
           const result = predictRoute(m, fleet(types, speed), choices, stage);
           const context = [m.id, stage, types, speed].join(' ');
+          const updated = predictRoute(changed.maps.find(other => other.id === m.id), fleet(types, speed), choices, stage);
+          assert.deepEqual(updated.paths, result.paths, context);
+          assert.deepEqual(updated.edges, result.edges, context);
+          assert.deepEqual(updated.nodes.map(n => n.probability), result.nodes.map(n => n.probability), context);
           assert.ok(result.paths.length > 0, context);
           for (const path of result.paths) {
             assert.ok(!path.pending && new Set(path.nodes).size === path.nodes.length, context);

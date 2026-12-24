@@ -31,6 +31,8 @@ function compile(file, imports = {}, probes = '') {
 const model = compile('domain/models/remodel');
 const equipmentRules = compile('features/panel/equipmentRules');
 const expeditionRules = compile('features/expedition/expeditionRules');
+const routeRules = compile('features/routePrediction/atlasRules');
+const routeAtlas = require('../entry/src/main/resources/rawfile/data/routes.json');
 const expeditionTable = require('../entry/src/main/resources/rawfile/data/expedition_req.json');
 const originalEquipment = require('../entry/src/main/resources/rawfile/data/equipment_classification.json');
 const panelModule = () => compile('features/panel/equipmentClassification', { './equipmentRules': equipmentRules });
@@ -93,6 +95,10 @@ function harness(t) {
         if (!state.release) throw new Error('offline');
         const { bytes, hash, envelope } = state.release;
         const manifest = url === manifestUrl;
+        if (state.release.routeHash && url === base + 'objects/sha256/' + state.release.routeHash) {
+          assert.equal(options.maxLimit, state.release.atlas.length);
+          return { responseCode: 200, result: Uint8Array.from(state.badAtlas || state.release.atlas).buffer };
+        }
         if (state.release.expeditionHash && url === base + 'objects/sha256/' + state.release.expeditionHash) {
           assert.equal(options.maxLimit, state.release.expeditions.length);
           const data = state.badExpedition || state.release.expeditions;
@@ -150,12 +156,13 @@ function harness(t) {
   });
   const deps = { '../../domain/models/remodel': model, '../../infra/referenceData': platform,
     '../expedition/expeditionRules': expeditionRules,
+    '../routePrediction/atlasRules': routeRules,
     '../quests/tables': compile('features/quests/tables'), '../panel/equipmentRules': equipmentRules };
   const manifest = compile('features/referenceData/manifest', deps);
   const store = compile('features/referenceData/store', { ...deps, './manifest': manifest });
   const preferences = new Map();
   const openApp = (panel = panelModule()) => compile('features/referenceData/index', {
-    ...deps, './store': store, '../panel/equipmentClassification': panel,
+    ...deps, './store': store, './manifest': manifest, '../panel/equipmentClassification': panel,
     '../../infra/storage/kv': {
       async kvGetBool(key, fallback) { return preferences.get(key) ?? fallback; },
       async kvSet(key, value) {
@@ -167,7 +174,10 @@ function harness(t) {
       getRawFileContent: name => fs.readFileSync(path.join(main, 'resources/rawfile', name)),
     } }) },
     '@kit.AbilityKit': { bundleManager: { BundleFlag: { GET_BUNDLE_INFO_DEFAULT: 0 },
-      getBundleInfoForSelfSync: () => ({ versionCode: state.installedVersion }) } },
+      getBundleInfoForSelfSync() {
+        if (state.noBundleInfo) throw new Error('Bundle metadata unavailable');
+        return { versionCode: state.installedVersion };
+      } } },
     '@kit.PerformanceAnalysisKit': { hilog: { warn() {} } },
   });
   const restart = () => new store.RemodelStore(root, state.installedVersion);
@@ -818,6 +828,127 @@ test('bad expedition updates preserve prior conditions and independent remodel u
   assert.equal((await openApp().referenceStatus()).expeditions.source, '随包');
 });
 
+function routeRelease(revision, edit = () => {}, editGroup = () => {}) {
+  const data = structuredClone(routeAtlas);
+  edit(data);
+  const atlas = Buffer.from(JSON.stringify(data));
+  const routeHash = sha(atlas);
+  const release = makeRelease(revision, 0, payload => {
+    const group = { schema: 1, requires: ['routes.v1'], minVersionCode: version,
+      sourceVersion: data.end, topology: routeRules.ROUTE_TOPOLOGY,
+      objects: { atlas: { bytes: atlas.length, sha256: routeHash } } };
+    editGroup(group);
+    payload.groups.routes = group;
+  });
+  return { ...release, atlas, routeHash };
+}
+
+test('routes remain usable offline when the update manager cannot initialize', async t => {
+  const { ui, state } = harness(t);
+  state.noBundleInfo = true;
+  assert.deepEqual(structuredClone(await ui.loadRoutes()), routeAtlas);
+  assert.equal(state.requests.length, 0);
+});
+
+test('a higher revision with the same route data neither downloads nor announces a new atlas', async t => {
+  const { ui, state } = harness(t);
+  state.release = routeRelease(2);
+  await ui.checkReferenceNow();
+  assert.match(ui.referenceFeedback(), /航线资料已更新/);
+  const prior = state.requests.length;
+  state.release = routeRelease(3);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.equal((await ui.referenceStatus()).routes.revision, 3);
+  assert.equal(state.requests.length, prior + 1);
+  assert.doesNotMatch(ui.referenceFeedback(), /航线资料已更新/);
+});
+
+test('route samples activate on reopen, reuse other objects and roll back or resume offline', async t => {
+  const { ui, openApp, state } = harness(t);
+  state.release = makeRelease(1);
+  await ui.checkReferenceNow();
+  const first = await ui.loadRoutes();
+  assert.equal((await ui.referenceStatus()).routes.source, '随包');
+  const sample = atlas => atlas.maps[0].nodes[1].enemies[0];
+  const count = sample(first).count;
+  state.release = routeRelease(2, d => {
+    d.end = '2026-12-10';
+    sample(d).count++;
+    sample(d).main = [9901];
+    d.names['9901'] = 'Sample';
+  });
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.equal(state.requests.length, 4);
+  assert.equal(sample(first).count, count);
+  assert.equal(first.names['9901'], undefined);
+  const second = await ui.loadRoutes();
+  assert.equal(sample(second).count, count + 1);
+  assert.equal(second.names[sample(second).main[0]], 'Sample');
+  assert.equal((await ui.referenceStatus()).routes.version, '2026-12-10');
+  await ui.checkReferenceNow();
+  assert.equal(state.requests.length, 5);
+  await ui.rollbackReference(2, 0, 'routes');
+  assert.equal((await ui.referenceStatus()).routes.source, '随包');
+  const held = openApp();
+  await automaticCheck(held);
+  assert.equal((await held.referenceStatus()).routes.meta.skippedRevision, 2);
+  assert.equal((await held.referenceStatus()).revision, 2);
+  state.release = null;
+  await held.resumeReference(2, 'routes');
+  assert.equal(sample(await held.loadRoutes()).count, count + 1);
+  state.release = routeRelease(3);
+  await held.checkReferenceNow();
+  await held.rollbackReference(3, 2, 'routes');
+  assert.equal((await openApp().referenceStatus()).routes.revision, 2);
+  assert.equal(sample(await held.loadRoutes()).count, count + 1);
+});
+
+test('route topology is verified before download and rechecked from authenticated bytes', async t => {
+  const { ui, state, openApp, dir } = harness(t);
+  state.release = routeRelease(2);
+  const hash = state.release.routeHash;
+  await ui.checkReferenceNow();
+  assert.equal((await ui.referenceStatus()).routes.revision, 2);
+  const before = state.requests.length;
+  for (const bad of [
+    routeRelease(3, undefined, g => g.requires = ['routes.v2']),
+    routeRelease(4, undefined, g => g.topology = '0'.repeat(64)),
+    routeRelease(5, undefined, g => g.objects.atlas.bytes = 1048577),
+  ]) {
+    state.release = bad;
+    await ui.checkReferenceNow();
+    assert(ui.referenceFailed());
+  }
+  assert.deepEqual(state.requests.slice(before), [manifestUrl, manifestUrl, manifestUrl]);
+  for (const bad of [
+    routeRelease(6, d => d.maps[0].nodes[1].x++),
+    routeRelease(7, d => d.maps[0].edges[1].to = 'C'),
+    routeRelease(8, d => d.maps.find(m => m.id === '5-6').breakpoints[0]++),
+    routeRelease(9, d => delete d.names['1501']),
+    routeRelease(10, d => d.maps[0].nodes[1].enemies[0].scope = { stages: [2] }),
+    routeRelease(11, undefined, g => g.sourceVersion = '2026-10-01'),
+  ]) {
+    state.release = bad;
+    await ui.checkReferenceNow();
+    assert(ui.referenceFailed());
+    assert.equal((await ui.referenceStatus()).routes.revision, 2);
+  }
+  assert.equal((await ui.referenceStatus()).revision, 11);
+  state.release = routeRelease(12, d => d.maps[0].nodes[1].enemies[0].count++);
+  state.badAtlas = Buffer.from('bad');
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).routes.meta.pendingRevision, 12);
+  state.badAtlas = null;
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).routes.revision, 12);
+  fs.writeFileSync(path.join(dir, 'routes/objects', state.release.routeHash), 'bad');
+  assert.equal((await openApp().referenceStatus()).routes.revision, 2);
+  fs.writeFileSync(path.join(dir, 'routes/objects', hash), 'bad');
+  assert.equal((await openApp().referenceStatus()).routes.source, '随包');
+});
+
 // Optional local interoperability check, using the exact payload from the sibling publisher.
 if (process.env.KH_RESOURCE_REPO) {
   test('the resource project produces a beta payload this client can install', async t => {
@@ -828,20 +959,24 @@ if (process.env.KH_RESOURCE_REPO) {
     const data = await (await fromRepo('remodel')).readRemodel();
     const equipment = await (await fromRepo('equipment')).readEquipment();
     const missions = await (await fromRepo('expeditions')).readExpeditions();
-    const { objects: [bytes, tables, rules, expeditions], payload } =
-      makePayload(data, 'beta', 2, Date.now(), quests, equipment, missions);
+    const routes = await (await fromRepo('routes')).readRoutes();
+    const { objects: [bytes, tables, rules, expeditions, atlas], payload } =
+      makePayload(data, 'beta', 2, Date.now(), quests, equipment, missions, routes);
     const { state, ui, openApp } = harness(t);
     state.release = { bytes, hash: sha(bytes), tables, questHash: sha(tables), rules, equipmentHash: sha(rules),
       expeditions, expeditionHash: sha(expeditions),
+      atlas, routeHash: sha(atlas),
       envelope: Buffer.from(JSON.stringify({
       keyId: 'beta-bd64ce495cc35418', payloadBase64: payload.toString('base64'),
       signatureBase64: crypto.sign('sha256', payload, keys.privateKey).toString('base64'),
     })) };
     await ui.checkReferenceNow();
     assert.equal(ui.referenceFailed(), false);
-    assert.equal(state.requests.length, 5);
+    assert.equal(state.requests.length, 6);
     const app = openApp();
     assert.equal((await app.referenceStatus()).quests.revision, 2);
+    assert.equal((await app.referenceStatus()).routes.revision, 2);
+    assert.equal(JSON.stringify(await app.loadRoutes()), atlas.toString());
     assert.equal((await app.referenceStatus()).expeditions.revision, 2);
     assert.equal(JSON.stringify(await app.loadExpeditions()), expeditions.toString());
     assert.equal((await app.referenceStatus()).equipment.revision, 2);

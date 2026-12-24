@@ -1,15 +1,29 @@
-// node scripts/update-route-data.mjs <snapshot-dir> [--fetch] [start end]
+// Rebuild the bundled fallback only. Routine sample releases use the standalone resources project.
+// node scripts/update-route-data.mjs <snapshot-dir> [--fetch] [start end] [--extra from to]
 // KCNav / TsunDB public, aggregate-only data. Never transmit a user's fleet.
 // One atlas + one combined enemy query per map. Keep the raw files outside Git.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const [dir, ...options] = process.argv.slice(2);
 if (!dir) throw Error('Specify a directory for the downloaded JSON files.');
-const [start = '2026-06-01', end = '2026-12-01'] = options.filter(s => s !== '--fetch');
-assert(/^\d{4}-\d\d-\d\d$/.test(start) && /^\d{4}-\d\d-\d\d$/.test(end) && start < end);
+// Use the same local validator as the client before replacing the offline atlas.
+const exporter = fileURLToPath(new URL('export-quest-rules.cjs', import.meta.url));
+const rules = execFileSync(process.execPath, [exporter, '--routes'], { windowsHide: true });
+const { validateRouteData, sampleDates, ROUTE_TOPOLOGY, routeTopologyText } =
+  await import('data:text/javascript;base64,' + rules.toString('base64'));
+const dates = options.filter(s => s !== '--fetch');
+const offset = dates.indexOf('--extra');
+assert(offset < 0 || offset + 3 === dates.length, 'Expected --extra FROM TO');
+const [extraStart = '2025-06-01', extraEnd = '2026-12-19'] = offset < 0 ? [] : dates.splice(offset).slice(1);
+assert(dates.length === 0 || dates.length === 2, 'Expected START END');
+const [start = '2026-06-01', end = '2026-12-01'] = dates;
+assert(sampleDates(start, end) && sampleDates(extraStart, extraEnd), 'Invalid sampling dates');
 const base = 'https://tsunkit.net/api/routing/maps/';
 const maps = [];
 const names = {};
@@ -76,11 +90,11 @@ for (const [index, count] of counts.entries()) {
     const missing = new Set([...battle].filter(node => !entries.some(e => e.node === node)));
     // Q1 and T on 5-6 are extremely rare. Never mix the longer sample into
     // a node that already has records in the standard window.
-    const extraStart = '2025-06-01';
-    const extraEnd = '2026-12-19';
     if (missing.size) {
+      assert(extraStart <= start && extraEnd >= end, 'Provide --extra FROM TO covering the sample dates');
       const extraIds = edges.filter(e => missing.has(e.to)).map(e => e.id).join(',');
       const extra = await read(id + '-extra', id + '/edges/' + extraIds + '/enemycomps?start=' + extraStart + '&end=' + extraEnd);
+      assert(extra.entries.length === extra.entryCount, 'Incomplete supplemental samples for ' + id);
       entries.push(...extra.entries.filter(e => missing.has(e.node)));
     }
 
@@ -121,6 +135,9 @@ for (const [index, count] of counts.entries()) {
   }
 }
 
+const atlas = validateRouteData({ source: 'KCNav/TsunDB', start, end, names, maps });
+assert.equal(createHash('sha256').update(routeTopologyText(atlas)).digest('hex'), ROUTE_TOPOLOGY,
+  'Map topology changed. Review route rules and guides before updating the bundled fallback.');
 const out = new URL('../entry/src/main/resources/rawfile/data/routes.json', import.meta.url);
 const header = JSON.stringify({ source: 'KCNav/TsunDB', start, end, names }).slice(0, -1);
 await writeFile(out, header + ',"maps":[\n' + maps.map(m => JSON.stringify(m)).join(',\n') + '\n]}\n');

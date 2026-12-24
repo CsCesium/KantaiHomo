@@ -6,6 +6,7 @@ const ts = require('typescript');
 const validators = new Map([
   ['--equipment', 'features/panel/equipmentRules.ts'],
   ['--expeditions', 'features/expedition/expeditionRules.ts'],
+  ['--routes', 'features/routePrediction/atlasRules.ts'],
 ]);
 const selected = require.main === module && validators.get(process.argv[2]);
 const args = process.argv.slice(selected ? 3 : 2);

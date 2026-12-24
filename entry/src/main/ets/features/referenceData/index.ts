@@ -8,13 +8,16 @@ import { QuestTables, validateQuestTables } from '../quests/tables';
 import { bundledEquipmentRules, EquipmentRules } from '../panel/equipmentRules';
 import { installEquipmentClassification } from '../panel/equipmentClassification';
 import { ExpeditionTable, validateExpeditions } from '../expedition/expeditionRules';
-import type { GroupName } from './manifest';
-import { EquipmentStore, ExpeditionStore, QuestStore, refreshAll, RemodelStore, Snapshot, StoreStatus } from './store';
+import type { RouteAtlas } from '../routePrediction/model';
+import { GroupName, parseRouteAtlas } from './manifest';
+import { EquipmentStore, ExpeditionStore, QuestStore, refreshAll, RemodelStore, RouteStore, Snapshot, StoreStatus } from './store';
 
 let store: RemodelStore | null = null;
 let questStore: QuestStore;
 let equipmentStore: EquipmentStore;
 let expeditionStore: ExpeditionStore;
+let routeStore: RouteStore;
+let routeFallback: Promise<RouteAtlas> | null = null;
 let expeditionSession: Promise<Snapshot<ExpeditionTable> | null>;
 let expeditionFallback: Promise<ExpeditionTable> | null = null;
 let equipmentSession: Promise<Snapshot<EquipmentRules> | null>;
@@ -32,6 +35,7 @@ export interface ReferenceStatus {
   quests: QuestStatus;
   equipment: SessionStatus;
   expeditions: SessionStatus;
+  routes: SessionStatus;
   revision: number;
   source: string;
   count: number;
@@ -60,6 +64,7 @@ function manager(): RemodelStore {
     questStore = new QuestStore(getAppContext().filesDir, info.versionCode);
     equipmentStore = new EquipmentStore(getAppContext().filesDir, info.versionCode);
     expeditionStore = new ExpeditionStore(getAppContext().filesDir, info.versionCode);
+    routeStore = new RouteStore(getAppContext().filesDir, info.versionCode);
     // Pin the disk snapshot before any download, even if the first quest API arrives much later.
     session = questStore.snapshot();
     equipmentSession = equipmentStore.snapshot();
@@ -104,7 +109,7 @@ export function checkReferenceData(): void {
   try {
     const data = manager();
     void perform('正在检查更新…', '部分资料检查失败，已保留对应的本地版本。', async () => {
-      if (await kvGetBool(AUTO_UPDATE, true)) await refreshAll([data, questStore, equipmentStore, expeditionStore]);
+      if (await kvGetBool(AUTO_UPDATE, true)) await refreshAll([data, questStore, equipmentStore, expeditionStore, routeStore]);
       return '';
     });
   } catch (_) {
@@ -230,6 +235,45 @@ async function expeditionStatus(): Promise<SessionStatus> {
   };
 }
 
+async function readBundledRoutes(): Promise<RouteAtlas> {
+  let raw: Uint8Array;
+  try {
+    raw = await getAppContext().resourceManager.getRawFileContent('data/routes.json');
+  } catch (_) {
+    throw new Error('Bundled route atlas unavailable');
+  }
+  return parseRouteAtlas(utf8(raw));
+}
+
+function bundledRoutes(): Promise<RouteAtlas> {
+  if (!routeFallback) routeFallback = readBundledRoutes().catch((error: Error) => {
+    routeFallback = null;
+    throw error;
+  });
+  return routeFallback;
+}
+
+// A page keeps its atlas until closed. Subsequent page opens observe the latest verified version.
+export async function loadRoutes(): Promise<RouteAtlas> {
+  try {
+    manager();
+    const active = await routeStore.snapshot();
+    if (active) return active.data;
+  } catch (_) {
+    hilog.warn(0x1357, 'ReferenceData', 'Route cache unavailable, using bundled atlas');
+  }
+  return bundledRoutes();
+}
+
+async function routeStatus(): Promise<SessionStatus> {
+  const active = await routeStore.snapshot();
+  const atlas = active?.data ?? await bundledRoutes();
+  return {
+    source: sessionSource(active), count: atlas.maps.length, version: atlas.end, next: '',
+    revision: active?.manifest.revision ?? 0, meta: await routeStore.status(),
+  };
+}
+
 export async function referenceStatus(): Promise<ReferenceStatus> {
   const data = manager();
   const automatic = await kvGetBool(AUTO_UPDATE, true);
@@ -239,7 +283,7 @@ export async function referenceStatus(): Promise<ReferenceStatus> {
     automatic, revision: local?.manifest.revision ?? 0, source: view.source,
     count: view.data.count, date: view.data.fetchedAt, expiresAt: local?.manifest.expiresAt ?? 0,
     meta: await data.status(), quests: await questStatus(), equipment: await equipmentStatus(),
-    expeditions: await expeditionStatus(),
+    expeditions: await expeditionStatus(), routes: await routeStatus(),
   };
 }
 
@@ -254,14 +298,19 @@ export function checkReferenceNow(): Promise<void> {
   return perform('正在检查更新…', '部分资料检查或验证失败，已保留对应的本地版本。请稍后重试。', async () => {
     const data = manager();
     const before = await data.snapshot();
-    await refreshAll([data, questStore, equipmentStore, expeditionStore], true);
+    const oldRoutes = await routeStore.snapshot();
+    await refreshAll([data, questStore, equipmentStore, expeditionStore, routeStore], true);
     const after = await data.snapshot();
     const skipped = (await data.status()).skippedRevision;
     const pending: string[] = [];
     if ((await questStatus()).next) pending.push('任务资料');
     if ((await equipmentStatus()).next) pending.push('装备分类');
     if ((await expeditionStatus()).next) pending.push('远征条件');
-    if (pending.length) return pending.join('、') + '将在完全退出应用后重新启动时切换。';
+    const newRoutes = await routeStore.snapshot();
+    const routeMessage = newRoutes?.manifest.object.sha256 !== oldRoutes?.manifest.object.sha256 ?
+      '航线资料已更新，重新打开航线页生效。' : '';
+    if (pending.length) return routeMessage + pending.join('、') + '将在完全退出应用后重新启动时切换。';
+    if (routeMessage) return routeMessage;
     if (skipped) return '已跳过 r' + skipped + '，没有更新的版本。';
     if (before?.manifest.revision === after?.manifest.revision) return '已是最新版本。';
     return '已更新至 Beta r' + after?.manifest.revision + '，重新打开改修页生效。';
@@ -270,6 +319,11 @@ export function checkReferenceNow(): Promise<void> {
 
 export function rollbackReference(from: number, to: number, group: GroupName = 'remodel'): Promise<void> {
   return perform('正在切换资料…', '回退失败，已保留当前资料。', async () => {
+    if (group === 'routes') {
+      if (!to) await bundledRoutes();
+      await routeStore.rollback(from, to);
+      return '已切换航线资料，重新打开航线页生效。';
+    }
     if (group === 'expeditions') {
       if (!to) await bundledExpeditions();
       await expeditionStore.rollback(from, to);
@@ -293,6 +347,10 @@ export function rollbackReference(from: number, to: number, group: GroupName = '
 
 export function resumeReference(revision: number, group: GroupName = 'remodel'): Promise<void> {
   return perform('正在验证资料…', '无法恢复此版本，请重新检查更新。', async () => {
+    if (group === 'routes') {
+      await routeStore.resume(revision);
+      return '已恢复航线资料，重新打开航线页生效。';
+    }
     if (group === 'expeditions') {
       await expeditionStore.resume(revision);
       return '已恢复远征条件，重新启动应用后生效。';
