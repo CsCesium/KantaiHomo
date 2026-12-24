@@ -1,10 +1,17 @@
 import { AvatarImage, validAvatarId } from './avatarIndex';
 
+// EntryAbility supplies the local build flag before initializing the reference stores or UI.
+export let hasBundledAvatars = true;
+
+export function initializeAvatarResources(bundled: boolean): void {
+  hasBundledAvatars = bundled;
+}
+
 const SHIP_AVATAR_DIR = 'resource://RAWFILE/ship/avatar/';
 
 /** Returns the packaged square avatar image path for a ship master id. */
 export function getShipAvatarPath(masterId: number): string {
-  return validAvatarId(masterId) ? `${SHIP_AVATAR_DIR}${masterId}.png` : '';
+  return hasBundledAvatars && validAvatarId(masterId) ? `${SHIP_AVATAR_DIR}${masterId}.png` : '';
 }
 
 export const AVATAR_CACHE_BYTES = 24 * 1024 * 1024;

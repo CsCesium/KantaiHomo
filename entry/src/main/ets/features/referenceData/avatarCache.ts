@@ -5,6 +5,7 @@ import { AVATAR_CACHE_BYTES, avatarEvictions, CachedAvatar, getShipAvatarPath, n
 import { BETA_ROOT, verifyAvatarImage } from './manifest';
 
 type Listener = (url: string) => void;
+type FetchImage = (url: string, limit: number) => Promise<Uint8Array>;
 
 export interface AvatarUsage {
   files: number;
@@ -18,6 +19,7 @@ const RETRY_DELAY = 60 * 1000;
 export class AvatarCache {
   private directory: string;
   private bundled: (id: number) => Promise<Uint8Array>;
+  private fetchImage: FetchImage;
   private budget: number;
   private subscribers = new Map<Listener, number>();
   private index: AvatarIndex | null = null;
@@ -32,9 +34,11 @@ export class AvatarCache {
   private online = false;
   private expiresAt = Number.MAX_SAFE_INTEGER;
 
-  constructor(filesDir: string, bundled: (id: number) => Promise<Uint8Array>, budget: number = AVATAR_CACHE_BYTES) {
+  constructor(filesDir: string, bundled: (id: number) => Promise<Uint8Array>, budget: number = AVATAR_CACHE_BYTES,
+    fetchImage: FetchImage = download) {
     this.directory = filesDir + '/reference-data/beta/v1/avatars/png';
     this.bundled = bundled;
+    this.fetchImage = fetchImage;
     this.budget = budget;
   }
 
@@ -198,12 +202,14 @@ export class AvatarCache {
     const current = (): boolean => generation === this.generation && this.visible(hash);
     const path = this.directory + '/' + hash + '.png';
     try {
-      let url = '';
-      try {
-        await verifyAvatarImage(image, await this.bundled(id));
-        url = getShipAvatarPath(id);
-      } catch (_) {
-        // An updated or new ship can lack a matching bundled portrait.
+      let url = getShipAvatarPath(id);
+      if (url) {
+        try {
+          await verifyAvatarImage(image, await this.bundled(id));
+        } catch (_) {
+          // An updated or new ship can lack a matching bundled portrait.
+          url = '';
+        }
       }
       if (!current()) return;
       if (!url) {
@@ -215,7 +221,7 @@ export class AvatarCache {
             this.paused.add(hash);
             return;
           }
-          const bytes = await download(BETA_ROOT + 'objects/sha256/' + hash, image.bytes);
+          const bytes = await this.fetchImage(BETA_ROOT + 'objects/sha256/' + hash, image.bytes);
           if (!current()) return;
           await verifyAvatarImage(image, bytes);
           await this.serial(async () => { if (current()) await this.save(image, path, bytes); });

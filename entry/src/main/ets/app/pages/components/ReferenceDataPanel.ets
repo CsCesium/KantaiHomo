@@ -3,6 +3,7 @@ import {
   referenceStatus, ReferenceStatus, SessionStatus, resumeReference, rollbackReference, setReferenceAutoUpdate,
 } from '../../../features/referenceData';
 import type { GroupName } from '../../../features/referenceData/manifest';
+import { hasBundledAvatars } from '../../../features/game/shipAvatar';
 
 function formatTime(time: number): string {
   if (!time) return '尚未检查';
@@ -55,7 +56,7 @@ export default struct ReferenceDataPanel {
   }
 
   private switchHint(group: GroupName): string {
-    if (group === 'avatars') return '侧栏会按当前索引重新加载头像。';
+    if (group === 'avatars') return '没有可用头像时，侧栏会显示舰名。';
     if (group === 'routes') return '重新打开航线页后切换，不影响已选地图。';
     if (group === 'expeditions') return '远征条件在重启应用后切换。';
     if (group === 'equipment') return '装备分类在重启应用后切换。';
@@ -73,7 +74,8 @@ export default struct ReferenceDataPanel {
       return;
     }
     const previous = meta.previousRevision;
-    const target = previous ? 'Beta r' + previous : '随包资料';
+    const target = previous ? 'Beta r' + previous :
+      (group === 'avatars' && !hasBundledAvatars ? '舰名显示' : '随包资料');
     try {
       const result = await this.getUIContext().getPromptAction().showDialog({
         title: '切换到' + (previous ? ' ' : '') + target + '？',
@@ -111,7 +113,8 @@ export default struct ReferenceDataPanel {
       Column({ space: 4 }) {
         Text(title).fontSize(16).fontWeight(FontWeight.Medium).fontColor('#D3C3AC')
         Text(group === 'avatars' ? (this.info!.avatars.version ?
-          `${this.info!.avatars.count} 个舰娘 ID  ·  索引 v${this.info!.avatars.version}` : '使用应用内置头像') :
+          `${this.info!.avatars.count} 个舰娘 ID  ·  索引 v${this.info!.avatars.version}` :
+          (hasBundledAvatars ? '使用应用内置头像' : '精简测试包 · 无可用索引时显示舰名')) :
           group === 'routes' ? `${this.info!.routes.count} 张地图  ·  采样截至 ${this.info!.routes.version}` :
           group === 'quests' ?
           `${this.info!.quests.count} 个任务  ·  ${this.info!.quests.formations} 个编成方案` :
@@ -139,7 +142,7 @@ export default struct ReferenceDataPanel {
       (this.sessionInfo(group).revision && !this.sessionInfo(group).meta.skippedRevision)) {
       Button(this.sessionInfo(group).meta.canResume ? '恢复' + title + ' r' + this.sessionInfo(group).meta.skippedRevision :
         (this.sessionInfo(group).meta.previousRevision ? '回退' + title + '到 r' + this.sessionInfo(group).meta.previousRevision :
-          '使用随包' + title), { type: ButtonType.Normal })
+          (group === 'avatars' && !hasBundledAvatars ? '仅显示舰名' : '使用随包' + title)), { type: ButtonType.Normal })
         .id(group === 'quests' ? 'reference-quest-switch' : 'reference-' + group + '-switch')
         .width('100%').height(38).borderRadius(8)
         .fontSize(14).fontColor('#A3BACB').backgroundColor('#0E1820')

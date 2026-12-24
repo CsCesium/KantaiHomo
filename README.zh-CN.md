@@ -73,6 +73,25 @@ hvigorw --mode module -p product=default -p module=entry@default -p buildMode=re
 [GitHub Actions](.github/workflows/release_hap.yml) 自动测试并构建未签名 HAP。手动运行只生成构建产物。发布新版本前请查看[标签规则与发布步骤](.github/CI.md)。
 
 <details>
+<summary><strong>本地对比完整包和头像精简测试包</strong></summary>
+
+按上面的步骤配置 SDK 和本地签名，安装项目依赖。在 Windows 上使用 Node.js 22 和 PowerShell 7.2 或更新版本运行以下命令。
+
+```powershell
+pwsh -File scripts/ci/build-avatar-lite.ps1
+```
+
+脚本在独立目录构建两个 release HAP，核对应用标识、版本、编译标记及所有原始资源。两份测试包和含 SHA-256、实际大小及差值的 `comparison.json` 保存到 `.ci/artifacts/avatar-test-*/`。常规构建仍保留头像，脚本不会安装或发布。
+
+**两个测试包与常规应用使用相同包名。** 精简包只移除随包头像。没有可用的已签名索引或图片时，侧栏显示舰名。关闭自动更新会继续使用已缓存的头像。清理头像缓存后，需在允许下载、索引有效且图片可访问时才能重新加载。
+
+实机测试时，运行 `pwsh -File scripts/ci/build-avatar-lite.ps1 -DeviceTests` 生成两套已签名的 debug 主包和对应的 `ohosTest` 模块。按 `comparison.json` 中的配对和摘要核对文件，确认签名与设备上已有的调试包一致后，才能保留数据覆盖安装。精简版主包不含头像，配套测试模块单独携带一张样本。原生用例在独立临时目录里回放图片响应，验证共享请求、解码、离线恢复和清理。公开站点无需提供图片。
+
+如有独立资料仓库的本地副本，可运行 `node scripts/ci/review-avatar-sources.mjs <资料仓库路径>`。输出目录 `.ci/artifacts/avatar-review-*/` 内含头像摘要、对应 ID 和应用 Git 历史中首次引入相同文件的提交。清单仅供内部溯源，原作者、许可证明及公开分发权限需要另行确认。
+
+</details>
+
+<details>
 <summary><strong>测试与代码导航</strong></summary>
 
 使用 Node.js 22 在仓库根目录运行全部[回归测试](scripts/)。安装依赖后，也可以用 `node scripts/test-route-prediction.cjs` 单独运行一个文件。

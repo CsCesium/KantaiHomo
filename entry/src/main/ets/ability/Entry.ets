@@ -21,6 +21,7 @@ import { getRepositoryHub } from '../infra/storage/repo';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { webview } from '@kit.ArkWeb';
 import BuildProfile from 'BuildProfile';
+import { initializeAvatarResources } from '../features/game/shipAvatar';
 import { FairyService } from '../infra/fairy/service/FairyService';
 import { kvGetBool, kvGetNumber, kvGetString } from '../infra/storage/kv';
 import { loadSenkaFromKV } from '../features/state/senkaInit';
@@ -75,6 +76,7 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     setAppContext(this.context);
+    initializeAvatarResources(BuildProfile.BUNDLED_AVATARS);
     checkReferenceData();
     initResourceCache(this.context.filesDir);
     initShipMods(this.context.filesDir);

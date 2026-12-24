@@ -1,6 +1,11 @@
 {
   "apiType": "stageMode",
   "buildOption": {
+    "arkOptions": {
+      "buildProfileFields": {
+        "BUNDLED_AVATARS": true
+      }
+    }
   },
   "buildOptionSet": [
     {

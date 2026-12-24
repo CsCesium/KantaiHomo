@@ -73,6 +73,19 @@ The HAP is written to `entry/build/default/outputs/default/` with bundle ID `io.
 [GitHub Actions](.github/workflows/release_hap.yml) tests and builds unsigned HAPs. Manual runs only upload artifacts. A new `vX.Y.Z` tag on a commit on `main` publishes a GitHub Release after all checks pass. See the [release guide (中文)](.github/CI.md).
 
 <details>
+<summary><strong>Compare the full and avatar-lite test builds locally</strong></summary>
+
+After the SDK setup and dependency installation above, run `pwsh -File scripts/ci/build-avatar-lite.ps1` on Windows with Node.js 22 and PowerShell 7.2 or later. This builds two isolated release HAPs, checks their metadata, build flags and raw files, and writes both packages and a `comparison.json` size and SHA-256 report under `.ci/artifacts/avatar-test-*/`. The script does not install or publish either package.
+
+**Both packages share the regular app's bundle ID.** The lite build omits the bundled portraits. Without a usable signed index or image the sidebar displays ship names. Disabling automatic updates preserves cached portraits. After clearing the cache, reloading images requires downloads to be enabled, a valid index and a reachable image source.
+
+For device testing, add `-DeviceTests` to produce two signed debug builds and their matching `ohosTest` modules. Check each pair against `comparison.json` and verify the installed app's signer before upgrading in place. The lite test module carries a single portrait fixture. Native tests replay the response in an isolated temporary directory and cover shared requests, decoding, offline reuse and cleanup.
+
+With a local copy of the resources repository, run `node scripts/ci/review-avatar-sources.mjs <resources-path>` to inventory image hashes, ship IDs and the earliest matching imports in local Git history. The review files under `.ci/artifacts/avatar-review-*/` leave authorship and distribution rights unconfirmed.
+
+</details>
+
+<details>
 <summary><strong>Tests and code navigation</strong></summary>
 
 Run all [regression tests](scripts/) from the repository root with Node.js 22. After installing dependencies, run a single file with a command such as `node scripts/test-route-prediction.cjs`.

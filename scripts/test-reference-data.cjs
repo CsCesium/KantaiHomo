@@ -62,11 +62,13 @@ function makeRelease(revision, change = 0, edit = () => {}, editTable = () => {}
   return { bytes, hash, envelope };
 }
 
-function harness(t) {
+function harness(t, bundledAvatars = true) {
+  const policy = compile('features/game/shipAvatar', { './avatarIndex': avatarRules });
+  policy.initializeAvatarResources(bundledAvatars);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kh-client-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dir = path.join(root, 'reference-data/beta/v1');
-  const state = { requests: [], destroyed: 0, failRename: '', installedVersion: version };
+  const state = { requests: [], destroyed: 0, failRename: '', installedVersion: version, avatarReads: [] };
   const io = {
     OpenMode: { CREATE: fs.constants.O_CREAT, WRITE_ONLY: fs.constants.O_WRONLY, TRUNC: fs.constants.O_TRUNC, READ_ONLY: 0 },
     access: fs.existsSync, mkdir: p => fs.mkdirSync(p, { recursive: true }),
@@ -196,10 +198,11 @@ function harness(t) {
     '@ohos.file.fileuri': { default: { getUriFromPath: p => require('node:url').pathToFileURL(p).href } },
   });
   const avatarCache = compile('features/referenceData/avatarCache', { ...deps, './manifest': manifest,
-    '../../infra/avatarFiles': files, '../game/shipAvatar': avatarPolicy });
+    '../../infra/avatarFiles': files, '../game/shipAvatar': policy });
   const preferences = new Map();
   const openApp = (panel = panelModule()) => compile('features/referenceData/index', {
     ...deps, './store': store, './manifest': manifest, './avatarCache': avatarCache, '../panel/equipmentClassification': panel,
+    '../game/shipAvatar': policy,
     '../../infra/storage/kv': {
       async kvGetBool(key, fallback) { return preferences.get(key) ?? fallback; },
       async kvSet(key, value) {
@@ -208,7 +211,13 @@ function harness(t) {
       },
     },
     '../../infra/appContext': { getAppContext: () => ({ filesDir: root, resourceManager: {
-      getRawFileContent: name => fs.readFileSync(path.join(main, 'resources/rawfile', name)),
+      getRawFileContent(name) {
+        if (name.startsWith('ship/avatar/')) {
+          state.avatarReads.push(name);
+          if (!bundledAvatars) throw new Error('No packaged avatars');
+        }
+        return fs.readFileSync(path.join(main, 'resources/rawfile', name));
+      },
     } }) },
     '@kit.AbilityKit': { bundleManager: { BundleFlag: { GET_BUNDLE_INFO_DEFAULT: 0 },
       getBundleInfoForSelfSync() {
@@ -227,7 +236,7 @@ function harness(t) {
   };
   const avatars = () => new store.AvatarIndexStore(root, state.installedVersion);
   const cache = budget => new avatarCache.AvatarCache(root, async id => packagedAvatar(id), budget);
-  return { state, dir, ui: openApp(), openApp, restart, due, manifest, avatars, cache };
+  return { state, dir, ui: openApp(), openApp, restart, due, manifest, avatars, cache, policy };
 }
 
 const first = JSON.parse(compile('../../ohosTest/ets/test/betaFixture').SIGNED_BETA_V1);
@@ -1257,22 +1266,27 @@ test('expired indexes reuse disk only and resume visible downloads on renewal', 
   assert.equal(hits().length, 2);
 });
 
-test('a sidebar badge subscribes only while visible and recovers from a failed placeholder or stale callback', () => {
+function sidebarBadge(watch, policy) {
   const source = fs.readFileSync(path.join(main, 'ets/app/pages/components/sidebar/ShipStatusBadge.ets'), 'utf8');
   const definition = source.slice(source.indexOf('export default struct'), source.indexOf('  @Builder'))
     .replace('export default struct', 'class')
     .replace(/@(Param|Local|Computed)\s+/g, '').replace(/@Monitor\([^)]+\)/g, '') + '}';
   const js = ts.transpileModule(definition, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+  const Badge = new Function('watchAvatar', 'getShipAvatarPath', 'CanvasRenderingContext2D', 'RenderingContextSettings',
+    js + ';return ShipStatusBadge')(watch, policy.getShipAvatarPath, class {}, class {});
+  const badge = new Badge();
+  badge.drawRing = () => {};
+  return badge;
+}
+
+test('a sidebar badge subscribes only while visible and recovers from a failed placeholder or stale callback', () => {
   const subscriptions = [];
   const watch = (id, callback) => {
     const sub = { id, callback, stopped: false };
     subscriptions.push(sub);
     return () => { sub.stopped = true; };
   };
-  const Badge = new Function('watchAvatar', 'getShipAvatarPath', 'CanvasRenderingContext2D', 'RenderingContextSettings',
-    js + ';return ShipStatusBadge')(watch, avatarPolicy.getShipAvatarPath, class {}, class {});
-  const badge = new Badge();
-  badge.drawRing = () => {};
+  const badge = sidebarBadge(watch, avatarPolicy);
   badge.ship = { masterId: 900001 };
   badge.onShipChanged();
   assert.equal(subscriptions.length, 0);
@@ -1304,16 +1318,88 @@ test('a sidebar badge subscribes only while visible and recovers from a failed p
   assert.equal(subscriptions[2].stopped, true);
 });
 
+test('lite cold launch without a network or an avatar group renders names without probing removed assets', async t => {
+  const { state, policy, ui } = harness(t, false);
+  const badge = sidebarBadge(ui.watchAvatar, policy);
+  badge.ship = { masterId: 1, name: 'Test' };
+  badge.onAvatarVisibility(true);
+  await automaticCheck(ui);
+  assert.equal(ui.referenceFailed(), true);
+  assert.equal(badge.shouldShowAvatarImage, false);
+  assert.equal(badge.avatarUrl, '');
+  assert.equal((await ui.referenceStatus()).avatars.source, '舰名');
+  assert.equal((await ui.loadRemodel()).source, '随包');
+  state.release = makeRelease(1);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.equal((await ui.referenceStatus()).avatars.source, '舰名');
+  assert.equal(badge.shouldShowAvatarImage, false);
+  assert.deepEqual(state.avatarReads, []);
+  assert.deepEqual(state.requests, [manifestUrl, manifestUrl, base + 'objects/sha256/' + state.release.hash]);
+  badge.aboutToDisappear();
+});
+
+test('lite switches from names to downloaded images, recovers corruption and clears only PNGs', async t => {
+  const { state, policy, ui, openApp } = harness(t, false);
+  const image = avatarSample(1, [1, 254]);
+  const hits = imageServer(state, 1);
+  state.release = avatarRelease(2, { schema: 1, version: 1, images: [image] });
+  const badge = sidebarBadge(ui.watchAvatar, policy);
+  badge.ship = { masterId: 1 };
+  badge.onAvatarVisibility(true);
+  assert.equal(badge.shouldShowAvatarImage, false);
+  await ui.checkReferenceNow();
+  await waitForAvatar(() => badge.shouldShowAvatarImage);
+  const saved = badge.avatarUrl;
+  assert.match(saved, /^file:/);
+  assert.equal(hits().length, 1);
+  await ui.rollbackReference(2, 0, 'avatars');
+  assert.equal(badge.shouldShowAvatarImage, false);
+  await ui.resumeReference(2, 'avatars');
+  await waitForAvatar(() => badge.avatarUrl === saved);
+  assert.equal(hits().length, 1);
+  badge.aboutToDisappear();
+  fs.writeFileSync(require('node:url').fileURLToPath(saved), 'damaged');
+  await ui.setReferenceAutoUpdate(false);
+  const offline = openApp();
+  await automaticCheck(offline);
+  const next = sidebarBadge(offline.watchAvatar, policy);
+  next.ship = { masterId: 254 };
+  next.onAvatarVisibility(true);
+  await waitForAvatar(() => !fs.existsSync(require('node:url').fileURLToPath(saved)));
+  assert.equal(next.shouldShowAvatarImage, false);
+  assert.equal(hits().length, 1);
+  await offline.setReferenceAutoUpdate(true);
+  await waitForAvatar(() => next.avatarUrl === saved);
+  assert.equal(hits().length, 2);
+  await offline.clearAvatarCache();
+  assert.equal(next.shouldShowAvatarImage, false);
+  const status = await offline.referenceStatus();
+  assert.equal(status.avatars.revision, 2);
+  assert.equal(status.avatarUsage.files, 0);
+  assert.equal(status.revision, 2);
+  assert.doesNotMatch(offline.referenceFeedback(), /随包头像/);
+  assert.deepEqual(state.avatarReads, []);
+  next.aboutToDisappear();
+});
+
 // Optional local interoperability check, using the exact payload from the sibling publisher.
 if (process.env.KH_RESOURCE_REPO) {
-  test('loopback HTTPS loads one visible private image and offline restart reuses it', async t => {
+  for (const bundled of [true, false]) {
+    test((bundled ? 'full' : 'lite') + ' loopback HTTPS loads one visible private image and reuses it offline', async t => {
+      await verifyAvatarLoopback(t, bundled);
+    });
+  }
+
+  async function verifyAvatarLoopback(t, bundled) {
     const root = path.resolve(process.env.KH_RESOURCE_REPO);
     const { loopback } = await import(require('node:url').pathToFileURL(path.join(root, 'scripts/loopback.mjs')).href);
-    const { state, ui, openApp } = harness(t);
+    const { state, ui, openApp } = harness(t, bundled);
     const avatars = JSON.parse(fs.readFileSync(path.join(root, 'data/avatars/index.json')));
     const image = avatars.images[0];
-    // Isolate this fixture from any public channel and use an ID with no packaged image.
-    image.ids.push(999998, 999999);
+    // The lite build exercises real IDs, even if the full build can reuse their bundled PNG.
+    const visible = bundled ? [999998, 999999] : [image.ids[0], image.ids[1] ?? image.ids[0]];
+    if (bundled) image.ids.push(...visible);
     const release = avatarRelease(2, avatars);
     const site = fs.mkdtempSync(path.join(os.tmpdir(), 'kh-avatar-https-'));
     t.after(() => fs.rmSync(site, { recursive: true, force: true }));
@@ -1331,7 +1417,7 @@ if (process.env.KH_RESOURCE_REPO) {
     assert.equal(ui.referenceFailed(), false);
     assert.equal(state.requests.length, 3);
     const shown = [];
-    const stops = [999998, 999999].map(id => ui.watchAvatar(id, url => shown.push(url)));
+    const stops = visible.map(id => ui.watchAvatar(id, url => shown.push(url)));
     await waitForAvatar(() => shown.length === 2);
     assert.equal(shown[0], shown[1]);
     assert.equal(state.requests.length, 4);
@@ -1343,11 +1429,12 @@ if (process.env.KH_RESOURCE_REPO) {
     state.loopback = null;
     const offline = openApp();
     await automaticCheck(offline);
-    offline.watchAvatar(999999, url => shown.push(url));
+    offline.watchAvatar(visible[1], url => shown.push(url));
     await waitForAvatar(() => shown.length === 3);
     assert.equal(shown[2], shown[0]);
     assert.equal(state.requests.length, 4);
-  });
+    if (!bundled) assert.deepEqual(state.avatarReads, []);
+  }
 
   test('private avatar objects verify on the client and the initial index matches every bundled ID', async t => {
     const root = path.resolve(process.env.KH_RESOURCE_REPO, 'data/avatars');

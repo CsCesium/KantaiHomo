@@ -11,6 +11,7 @@ import { ExpeditionTable, validateExpeditions } from '../expedition/expeditionRu
 import type { RouteAtlas } from '../routePrediction/model';
 import { GroupName, parseRouteAtlas } from './manifest';
 import { AvatarCache, AvatarUsage } from './avatarCache';
+import { hasBundledAvatars } from '../game/shipAvatar';
 import { AvatarIndexStore, EquipmentStore, ExpeditionStore, QuestStore, refreshAll, RemodelStore, RouteStore,
   Snapshot, StoreStatus } from './store';
 
@@ -327,7 +328,8 @@ async function routeStatus(): Promise<SessionStatus> {
 async function avatarStatus(): Promise<SessionStatus> {
   const active = await avatarStore.snapshot();
   return {
-    source: sessionSource(active), count: active?.data.images.reduce((sum, img) => sum + img.ids.length, 0) ?? 0,
+    source: !active && !hasBundledAvatars ? '舰名' : sessionSource(active),
+    count: active?.data.images.reduce((sum, img) => sum + img.ids.length, 0) ?? 0,
     version: active ? String(active.data.version) : '', next: '', revision: active?.manifest.revision ?? 0,
     meta: await avatarStore.status(),
   };
@@ -337,7 +339,7 @@ export function clearAvatarCache(): Promise<void> {
   return perform('正在清理头像…', '清理头像缓存失败，请稍后重试。', async () => {
     manager();
     await avatarCache.clear();
-    return '已清理下载的头像，保留随包头像和资料索引。';
+    return hasBundledAvatars ? '已清理下载的头像，保留随包头像和资料索引。' : '已清理下载的头像，保留资料索引。';
   });
 }
 
