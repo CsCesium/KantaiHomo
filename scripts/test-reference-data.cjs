@@ -32,6 +32,7 @@ const model = compile('domain/models/remodel');
 const equipmentRules = compile('features/panel/equipmentRules');
 const expeditionRules = compile('features/expedition/expeditionRules');
 const routeRules = compile('features/routePrediction/atlasRules');
+const avatarRules = compile('features/game/avatarIndex');
 const routeAtlas = require('../entry/src/main/resources/rawfile/data/routes.json');
 const expeditionTable = require('../entry/src/main/resources/rawfile/data/expedition_req.json');
 const originalEquipment = require('../entry/src/main/resources/rawfile/data/equipment_classification.json');
@@ -95,6 +96,10 @@ function harness(t) {
         if (!state.release) throw new Error('offline');
         const { bytes, hash, envelope } = state.release;
         const manifest = url === manifestUrl;
+        if (state.release.avatarHash && url === base + 'objects/sha256/' + state.release.avatarHash) {
+          assert.equal(options.maxLimit, state.release.avatarIndex.length);
+          return { responseCode: 200, result: Uint8Array.from(state.release.avatarIndex).buffer };
+        }
         if (state.release.routeHash && url === base + 'objects/sha256/' + state.release.routeHash) {
           assert.equal(options.maxLimit, state.release.atlas.length);
           return { responseCode: 200, result: Uint8Array.from(state.badAtlas || state.release.atlas).buffer };
@@ -157,6 +162,7 @@ function harness(t) {
   const deps = { '../../domain/models/remodel': model, '../../infra/referenceData': platform,
     '../expedition/expeditionRules': expeditionRules,
     '../routePrediction/atlasRules': routeRules,
+    '../game/avatarIndex': avatarRules,
     '../quests/tables': compile('features/quests/tables'), '../panel/equipmentRules': equipmentRules };
   const manifest = compile('features/referenceData/manifest', deps);
   const store = compile('features/referenceData/store', { ...deps, './manifest': manifest });
@@ -188,7 +194,8 @@ function harness(t) {
     fs.writeFileSync(file, JSON.stringify(index));
     return restart();
   };
-  return { state, dir, ui: openApp(), openApp, restart, due, manifest };
+  const avatars = () => new store.AvatarIndexStore(root, state.installedVersion);
+  return { state, dir, ui: openApp(), openApp, restart, due, manifest, avatars };
 }
 
 const first = JSON.parse(compile('../../ohosTest/ets/test/betaFixture').SIGNED_BETA_V1);
@@ -949,8 +956,126 @@ test('route topology is verified before download and rechecked from authenticate
   assert.equal((await openApp().referenceStatus()).routes.source, '随包');
 });
 
+const avatarPolicy = compile('features/game/shipAvatar', { './avatarIndex': avatarRules });
+const packagedAvatar = id => fs.readFileSync(path.join(main, 'resources/rawfile/ship/avatar', id + '.png'));
+function avatarSample(id, ids = [id]) {
+  const bytes = packagedAvatar(id);
+  return { sha256: sha(bytes), bytes: bytes.length, size: bytes.readUInt32BE(16), ids };
+}
+
+function avatarRelease(revision, index, edit = () => {}) {
+  const avatarIndex = Buffer.from(JSON.stringify(index));
+  const avatarHash = sha(avatarIndex);
+  const release = makeRelease(revision, 0, payload => {
+    const group = { schema: 1, requires: ['avatars.v1'], minVersionCode: version, sourceVersion: String(index.version),
+      objects: { index: { bytes: avatarIndex.length, sha256: avatarHash } } };
+    edit(group);
+    payload.groups.avatars = group;
+  });
+  return { ...release, avatarHash, avatarIndex };
+}
+
+test('an optional signed avatar index can be activated and restored without fetching any PNG', async t => {
+  const { state, avatars, dir } = harness(t);
+  const store = avatars();
+  state.release = makeRelease(1);
+  await store.refresh(true);
+  assert.equal(await store.snapshot(), null);
+  const first = { schema: 1, version: 1, images: [avatarSample(1, [1, 254])] };
+  state.release = avatarRelease(2, first);
+  await store.refresh(true);
+  assert.deepEqual(structuredClone((await store.snapshot()).data), first);
+  assert.deepEqual(state.requests, [manifestUrl, manifestUrl, base + 'objects/sha256/' + state.release.avatarHash]);
+  const old = state.release.avatarHash;
+  state.release = avatarRelease(3, { schema: 1, version: 2, images: [avatarSample(2)] });
+  await store.refresh(true);
+  assert.equal((await store.status()).previousRevision, 2);
+  const current = state.release.avatarHash;
+  state.release = null;
+  const requests = state.requests.length;
+  const offline = avatars();
+  await offline.rollback(3, 2);
+  assert.equal((await avatars().snapshot()).data.version, 1);
+  await offline.resume(3);
+  assert.equal((await avatars().snapshot()).data.version, 2);
+  fs.writeFileSync(path.join(dir, 'avatars/objects', current), 'damaged');
+  assert.equal((await avatars().snapshot()).data.version, 1);
+  fs.writeFileSync(path.join(dir, 'avatars/objects', old), 'damaged');
+  assert.equal(await avatars().snapshot(), null);
+  assert.equal(state.requests.length, requests);
+});
+
+test('invalid capabilities, sizes, versions or repeated avatar IDs leave the active index intact', async t => {
+  const { state, avatars, manifest } = harness(t);
+  const store = avatars();
+  const first = { schema: 1, version: 1, images: [avatarSample(1)] };
+  state.release = avatarRelease(1, first);
+  await store.refresh(true);
+  for (const edit of [g => g.requires = ['avatars.v2'], g => g.objects.index.bytes = 524289]) {
+    const requests = state.requests.length;
+    state.release = avatarRelease(2, first, edit);
+    await assert.rejects(store.refresh(true));
+    assert.equal(state.requests.length, requests + 1);
+  }
+  state.release = avatarRelease(2, first, g => g.sourceVersion = '2');
+  await assert.rejects(store.refresh(true), /avatar version/);
+  state.release = avatarRelease(3, { ...first, images: [avatarSample(1), avatarSample(2, [1])] });
+  await assert.rejects(store.refresh(true), /avatar ID/);
+  assert.equal((await avatars().snapshot()).manifest.revision, 1);
+  const bytes = packagedAvatar(1);
+  const image = first.images[0];
+  await manifest.verifyAvatarImage(image, bytes);
+  await assert.rejects(manifest.verifyAvatarImage({ ...image, size: image.size - 1 }, bytes));
+  const changed = Buffer.from(bytes);
+  changed[50] ^= 1;
+  await assert.rejects(manifest.verifyAvatarImage(image, changed), /avatar content/);
+});
+
+test('visible avatars share download slots and eviction protects in-use content', () => {
+  const { getShipAvatarPath, nextAvatarBatch, avatarEvictions } = avatarPolicy;
+  const images = [avatarSample(1, [1, 254]), avatarSample(2), avatarSample(6), avatarSample(10)];
+  const lookup = avatarRules.avatarsById({ schema: 1, version: 1, images });
+  const visible = [999998, 1, 254, 2, 6, 10];
+  const batch = (seen, busy) => Array.from(nextAvatarBatch(visible, lookup, new Set(seen), new Set(busy)));
+  assert.deepEqual(batch([], []), images.slice(0, 3));
+  assert.deepEqual(batch([images[0].sha256], [images[1].sha256]), images.slice(2));
+  assert.deepEqual(batch([], ['a', 'b', 'c']), []);
+  assert.equal(getShipAvatarPath(254), 'resource://RAWFILE/ship/avatar/254.png');
+  for (const bad of [0, -1, 1.5, NaN, Infinity, '../1']) assert.equal(getShipAvatarPath(bad), '');
+  const files = [2, 1, 3].map(n => ({ sha256: String(n), bytes: 10, lastUsed: n }));
+  assert.deepEqual(Array.from(avatarEvictions(files, new Set(['1']), 10, 30)), ['2']);
+  assert.deepEqual(Array.from(avatarEvictions(files, new Set(), 0, 30)), []);
+  assert.equal(avatarEvictions(files, new Set(['3', '1']), 16, 30), null);
+});
+
 // Optional local interoperability check, using the exact payload from the sibling publisher.
 if (process.env.KH_RESOURCE_REPO) {
+  test('private avatar objects verify on the client and the initial index matches every bundled ID', async t => {
+    const root = path.resolve(process.env.KH_RESOURCE_REPO, 'data/avatars');
+    const index = avatarRules.validateAvatarIndex(JSON.parse(fs.readFileSync(path.join(root, 'index.json'))));
+    const { state, avatars, manifest } = harness(t);
+    state.release = avatarRelease(2, index);
+    const store = avatars();
+    await store.refresh(true);
+    const lookup = avatarRules.avatarsById((await store.snapshot()).data);
+    // Later private updates intentionally diverge from the offline seed.
+    if (index.version === 1) {
+      const files = fs.readdirSync(path.join(main, 'resources/rawfile/ship/avatar')).filter(n => /^\d+\.png$/.test(n));
+      assert.equal(lookup.size, files.length);
+      for (const file of files) {
+        const id = parseInt(file, 10);
+        const image = lookup.get(id);
+        assert.ok(image, file);
+        await manifest.verifyAvatarImage(image, packagedAvatar(id));
+      }
+    }
+    for (const image of index.images) {
+      for (const id of image.ids) assert.equal(lookup.get(id).sha256, image.sha256);
+      await manifest.verifyAvatarImage(image, fs.readFileSync(path.join(root, 'objects', image.sha256 + '.png')));
+    }
+    assert.equal(state.requests.length, 2);
+  });
+
   test('the resource project produces a beta payload this client can install', async t => {
     const fromRepo = name => import(require('node:url').pathToFileURL(
       path.resolve(process.env.KH_RESOURCE_REPO, 'scripts', name + '.mjs')).href);

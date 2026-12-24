@@ -5,6 +5,7 @@ import { EquipmentRules, validateEquipment } from '../panel/equipmentRules';
 import { ExpeditionTable, validateExpeditions } from '../expedition/expeditionRules';
 import type { RouteAtlas } from '../routePrediction/model';
 import { ROUTE_TOPOLOGY, routeTopologyText, validateRouteData } from '../routePrediction/atlasRules';
+import { AvatarImage, AvatarIndex, avatarSize, MAX_AVATAR_INDEX, validateAvatarIndex } from '../game/avatarIndex';
 
 export const BETA_ROOT = 'https://cscesium.github.io/KantaiHomo-Resources-Pages/';
 export const MANIFEST_URL = BETA_ROOT + 'channels/beta/v1/manifest.json';
@@ -12,10 +13,14 @@ export const MAX_MANIFEST = 32 * 1024;
 const MAX_OBJECT = 4 * 1024 * 1024;
 const MAX_EQUIPMENT = 128 * 1024;
 const MAX_EXPEDITIONS = 512 * 1024;
-const LIMITS: Record<string, number> = { equipment: MAX_EQUIPMENT, expeditions: MAX_EXPEDITIONS, routes: 1024 * 1024 };
+const LIMITS: Record<string, number> = {
+  equipment: MAX_EQUIPMENT, expeditions: MAX_EXPEDITIONS, routes: 1024 * 1024, avatars: MAX_AVATAR_INDEX,
+};
 export type GroupName = 'remodel' | 'quests' | 'equipment' | 'expeditions' | 'routes';
+export type ResourceName = GroupName | 'avatars';
 const OBJECT_NAMES: Record<string, string> = {
   remodel: 'improvement', quests: 'tables', equipment: 'classification', expeditions: 'requirements', routes: 'atlas',
+  avatars: 'index',
 };
 // SPKI DER from the private resource project's keys/beta.spki.base64, never from the download site.
 const PUBLIC_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERJnnex2J6YYSTij6wRKie3zMrXM0GujOct45dMGMI9PGgDIcKs6iEoNhcPqEE7BSMOX+nfNhRbbV1lT1rGwTQg==';
@@ -48,6 +53,7 @@ interface Groups {
   equipment?: Group;
   expeditions?: Group;
   routes?: Group;
+  avatars?: Group;
 }
 
 interface Payload {
@@ -91,7 +97,7 @@ export async function readChannel(envelope: string): Promise<Channel> {
   };
 }
 
-export function selectGroup(channel: Channel, versionCode: number, name: GroupName): Manifest {
+export function selectGroup(channel: Channel, versionCode: number, name: ResourceName): Manifest {
   const group = channel.groups[name];
   if (!group) throw new Error('Missing ' + name + ' group');
   const sourceDate = name === 'remodel' ? group.sourceDate : group.sourceVersion;
@@ -110,7 +116,7 @@ export function selectGroup(channel: Channel, versionCode: number, name: GroupNa
   };
 }
 
-export async function authenticate(envelope: string, versionCode: number, name: GroupName = 'remodel'): Promise<Manifest> {
+export async function authenticate(envelope: string, versionCode: number, name: ResourceName = 'remodel'): Promise<Manifest> {
   return selectGroup(await readChannel(envelope), versionCode, name);
 }
 
@@ -164,4 +170,16 @@ export async function verifyRoutes(record: Manifest, bytes: Uint8Array): Promise
   const atlas = await parseRouteAtlas(await verifiedText(record, bytes));
   if (atlas.end !== record.sourceDate) throw new Error('Unexpected route end date');
   return atlas;
+}
+
+export async function verifyAvatarIndex(record: Manifest, bytes: Uint8Array): Promise<AvatarIndex> {
+  const index = validateAvatarIndex(JSON.parse(await verifiedText(record, bytes)) as AvatarIndex);
+  if (String(index.version) !== record.sourceDate) throw new Error('Unexpected avatar version');
+  return index;
+}
+
+export async function verifyAvatarImage(image: AvatarImage, bytes: Uint8Array): Promise<void> {
+  if (bytes.byteLength !== image.bytes || avatarSize(bytes) !== image.size || await sha256(bytes) !== image.sha256) {
+    throw new Error('Invalid avatar content');
+  }
 }

@@ -4,8 +4,10 @@ import type { QuestTables } from '../quests/tables';
 import type { EquipmentRules } from '../panel/equipmentRules';
 import type { ExpeditionTable } from '../expedition/expeditionRules';
 import type { RouteAtlas } from '../routePrediction/model';
+import type { AvatarIndex } from '../game/avatarIndex';
 import { authenticate, BETA_ROOT, Channel, checkCandidate, Manifest, MANIFEST_URL, MAX_MANIFEST,
-  GroupName, readChannel, selectGroup, verifyEquipment, verifyExpeditions, verifyQuests, verifyRoutes, verifyTable } from './manifest';
+  ResourceName, readChannel, selectGroup, verifyAvatarIndex, verifyEquipment, verifyExpeditions, verifyQuests,
+  verifyRoutes, verifyTable } from './manifest';
 
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
 const RETRY_DELAY = 5 * 60 * 1000;
@@ -41,7 +43,7 @@ async function fetchChannel(): Promise<Channel> {
 }
 
 class ReferenceStore<T> {
-  readonly name: GroupName;
+  readonly name: ResourceName;
   private verify: (manifest: Manifest, bytes: Uint8Array) => Promise<T>;
   private dir: string;
   private version: number;
@@ -55,7 +57,7 @@ class ReferenceStore<T> {
   private switching: boolean = false;
   private forceCheck: boolean = false;
 
-  constructor(filesDir: string, versionCode: number, name: GroupName,
+  constructor(filesDir: string, versionCode: number, name: ResourceName,
     verify: (manifest: Manifest, bytes: Uint8Array) => Promise<T>) {
     this.dir = filesDir + '/reference-data/beta/v1/' + (name === 'remodel' ? '' : name + '/');
     this.name = name;
@@ -287,11 +289,18 @@ export class RouteStore extends ReferenceStore<RouteAtlas> {
   }
 }
 
+// Store the signed index independently. PNGs are demand-loaded and must never be pruned as index versions.
+export class AvatarIndexStore extends ReferenceStore<AvatarIndex> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'avatars', verifyAvatarIndex);
+  }
+}
+
 interface Updatable {
   trusted(): Promise<Manifest | null>;
   due(): boolean;
   refresh(force: boolean, channel: Promise<Channel>): Promise<void>;
-  readonly name: GroupName;
+  readonly name: ResourceName;
 }
 
 // Share one verified response. Missing optional groups on older channels must not trigger polling.

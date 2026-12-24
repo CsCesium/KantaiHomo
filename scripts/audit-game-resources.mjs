@@ -1,5 +1,6 @@
 // Run after npm ci. Reads the working tree without modifying resources or contacting a server.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import ts from 'typescript';
@@ -56,9 +57,17 @@ console.log({
 });
 
 const avatars = readdirSync(join(raw, 'ship/avatar'));
-const canonical = new Set(avatars.filter(name => /^\d+\.png$/.test(name)));
-console.log('Numeric avatar paths:', canonical.size, 'bytes:', sum([...canonical].map(name =>
-  statSync(join(raw, 'ship/avatar', name)).size)));
+const canonical = new Set(avatars.filter(name => /^[1-9]\d{0,5}\.png$/.test(name)));
+const images = new Map();
+let avatarBytes = 0;
+for (const name of canonical) {
+  const bytes = read('ship/avatar/' + name);
+  avatarBytes += bytes.length;
+  images.set(createHash('sha256').update(bytes).digest('hex'), bytes.length);
+}
+const uniqueBytes = sum([...images.values()]);
+console.log('Numeric avatar paths:', canonical.size, 'bytes:', avatarBytes);
+console.log('Unique avatar objects:', images.size, 'bytes:', uniqueBytes, 'duplicate bytes:', avatarBytes - uniqueBytes);
 for (const name of avatars.filter(name => !canonical.has(name))) {
   const target = Number.parseInt(name, 10) + '.png';
   const same = canonical.has(target) && read('ship/avatar/' + name).equals(read('ship/avatar/' + target));
