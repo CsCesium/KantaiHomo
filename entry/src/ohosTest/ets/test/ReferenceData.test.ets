@@ -3,13 +3,29 @@ import { abilityDelegatorRegistry } from '@kit.TestKit';
 import fs from '@ohos.file.fs';
 import { setAppContext } from '../../../main/ets/infra/appContext';
 import { encode, replaceBytes } from '../../../main/ets/infra/referenceData';
-import { loadRemodel } from '../../../main/ets/features/referenceData';
+import { bundledQuests, loadRemodel } from '../../../main/ets/features/referenceData';
+import { validateQuestTables } from '../../../main/ets/features/quests/tables';
+import { QuestCounter } from '../../../main/ets/features/quests/counter';
 import { authenticate, checkCandidate } from '../../../main/ets/features/referenceData/manifest';
 import { RemodelStore } from '../../../main/ets/features/referenceData/store';
 import { SIGNED_BETA_V1 } from './betaFixture';
 
 export default function referenceDataTest() {
   describe('ReferenceData', () => {
+    it('loads all bundled quest tables and rejects an incomplete group', 0, async () => {
+      setAppContext(abilityDelegatorRegistry.getAbilityDelegator().getAppContext());
+      const tables = await bundledQuests();
+      expect(tables.goals.quests.length).assertEqual(425);
+      expect(tables.formations.length).assertEqual(348);
+      expect(Object.keys(tables.nations).length).assertEqual(5);
+      expect(new QuestCounter(tables.goals.quests).goals(503).length).assertEqual(1);
+      let rejected = false;
+      try {
+        validateQuestTables({ goals: tables.goals, formations: tables.formations, nations: {}, license: tables.license });
+      } catch (_) { rejected = true; }
+      expect(rejected).assertTrue();
+    });
+
     it('accepts the Windows CNG signature with HarmonyOS cryptoFramework', 0, async () => {
       const verified = await authenticate(SIGNED_BETA_V1, 1000011);
       expect(verified.revision).assertEqual(1);

@@ -395,14 +395,16 @@ test('all bundled poi rules use supported fields and event names', () => {
   }
 });
 
-function serviceHarness(storage = new Map()) {
+function serviceHarness(storage = new Map(), current = definitions) {
   const state = { admiral: {memberId:101}, quests:[], questRevision:0, decks:[], ships:new Map(), slotItemIndex:new Map(), slotItemEquipTypes:new Map() };
   let failSave = false;
   let sortie = null;
   const adapters = {
-    '@ohos.util': {default:{TextDecoder}},
-    '../../infra/appContext': {getAppContext:()=>({resourceManager:{getRawFileContent: async file=>
-      fs.readFileSync(path.join(resources,path.basename(file)))}})},
+    '../referenceData': {
+      bundledQuests: async () => ({ goals: { quests: definitions } }),
+      loadQuestTables: async () => ({ goals: { quests: current }, formations,
+        nations: JSON.parse(fs.readFileSync(path.join(resources, 'quest_nations.json'), 'utf8')) }),
+    },
     '../../infra/storage/db': {getActiveUserKey:()=>String(state.admiral.memberId)},
     '../../infra/storage/kv': {kvGetString:async(key,def)=>storage.get(key)??def, kvSet:async(key,value)=>{
       if(failSave) { failSave=false; throw new Error('temporary write failure'); } storage.set(key,value);
@@ -575,4 +577,43 @@ test('service reads equipment before deletion, refreshes first-fleet eligibility
   await h.api('/api_req_sortie/battleresult',{api_win_rank:'S'});
   await h.api('/api_req_sortie/battleresult',{api_win_rank:'S'});
   assert.equal(h.service.questProgress(210).label,'≈1/10');
+});
+
+test('retains compatible legacy counters, caps a lower target and resets only changed predicates', () => {
+  const old = [{ id: 214, type: 1, resetInterval: 0, goals: [
+    goal({ key: 'battle@one', maparea: [11, 12], required: 8 }),
+    goal({ key: 'battle@two', escortshipId: [[[1, 2], 1]], required: 5 }),
+  ] }];
+  const base = new QuestCounter(old);
+  base.sync([quest(214)], now);
+  base.setGoalCount(214, 'battle@one', 6);
+  base.setGoalCount(214, 'battle@two', 4);
+  const legacy = JSON.parse(base.serialize());
+  delete legacy[0].goalRules;
+  const next = structuredClone(old);
+  Object.assign(next[0].goals[0], { description: 'new name', maparea: [12, 11], required: 5 });
+  next[0].goals[1].escortshipId[0][1] = 2;
+  next[0].goals.push(goal({ key:'battle@three', init: 1 }));
+  for (const saved of [base.serialize(), JSON.stringify(legacy)]) {
+    const changed = new QuestCounter(next, old);
+    changed.restore(saved, now);
+    assert.deepEqual(changed.progress(214).items.map(i => i.count), [5, 0, 1]);
+    assert.match(changed.progress(214).label, /≈/);
+    changed.setGoalCount(214, 'battle@two', 3);
+    const reverted = new QuestCounter(old);
+    reverted.restore(changed.serialize(), now);
+    assert.deepEqual(reverted.progress(214).items.map(i => i.count), [5, 0]);
+  }
+});
+
+test('a new rule for a manually edited goal clears the old correction across a service restart', async () => {
+  const h = serviceHarness();
+  await h.sync([quest(503)]);
+  await h.service.setQuestGoalCount(503, h.service.questProgress(503).items[0], 4);
+  const next = structuredClone(definitions);
+  next.find(q => q.id === 503).goals[0].mission = ['changed'];
+  const restarted = serviceHarness(h.storage, next);
+  await restarted.service.initializeQuestTracking();
+  assert.equal(restarted.service.questProgress(503).items[0].count, 0);
+  assert.equal(JSON.parse(h.storage.get('quests.counter.v1.101'))[0].correctedAtFlag, undefined);
 });

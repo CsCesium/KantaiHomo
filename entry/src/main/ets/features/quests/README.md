@@ -4,6 +4,8 @@
 
 ## 数据与条件
 
+启动时先固定本次会话的任务资料。若存在已验签、通过摘要和结构校验的本地快照，则从该快照同时读取目标、编成、国籍及许可。旧版 Beta r1 没有任务组，仍使用随包表。自动检查与手动更新共用改修资料的签名清单，任务组使用独立版本索引。下载、回退或恢复均在应用进程下次启动时生效。设置页显示本次来源和下次待切换的版本。
+
 - `rawfile/data/quest_req.json` 是用户提供的编成表。相同 ID 的多条定义取 OR，同一条定义内的要求取 AND。
 - 条件支持舰种、指定舰名、舰型、国籍、位置（1 为旗舰）、最低等级，以及等于／至少／至多的数量限制。同一行的舰名、舰型、国籍取并集。
 - 指定舰名通过 `api_aftershipid` 改造链匹配，支持改名后的舰娘；不使用名称子串，避免“潮”匹配“満潮”。指定舰名组按不同名称匹配，重复舰娘不能填补缺少的组员。
@@ -11,6 +13,8 @@
 - `quest_nations.json` 覆盖当前条件表使用的美、英、法、澳、荷国籍，以当前舰型判断；舰型 ID 核对自 [ElectronicObserver ShipClass](https://github.com/ElectronicObserverEN/ElectronicObserver/blob/master/ElectronicObserver.Core/Types/ShipClass.cs)。新增舰型时需同步维护。
 
 ## 计数
+
+分账号记录保留原有存储键，增加每个目标对应的匹配条件。升级前的旧记录以随包目标作为迁移基准。重启时按任务 ID、目标 key、事件和匹配条件核对。文案更新和集合重排保留原计数，上限调低时截断，新增或条件变化的目标从初始值重新估算。游戏周期重置和服务端同步仍按原规则处理。
 
 参考 [poi 的事件计数](https://github.com/poooi/poi/blob/master/views/redux/middlewares/quests-cross-slice.ts)、[条件匹配](https://github.com/poooi/poi/blob/master/views/redux/info/quests/goal-matching.ts)和[进度校准](https://github.com/poooi/poi/blob/master/views/redux/info/quests/records.ts)，使用版本 `2026/09/15/02` 的 425 个任务定义。数据及 MIT 许可随应用打包，无运行时联网依赖。
 
@@ -30,11 +34,21 @@
 
 ## 更新与验证
 
+日常更新在私有资源仓库运行 `npm run update:quests`，复核候选目标、许可和 ID 差异，再手动维护编成与国籍。三张表和许可组成 `groups.quests.objects.tables`。同步更新校验逻辑时，在本仓库运行下列命令确认发布端与客户端使用同一份规则。跨仓联调使用临时密钥，不读取签名机私钥。
+
+```powershell
+node scripts/export-quest-rules.cjs --check ../KantaiHomo-Resources/scripts/quest-rules.mjs
+$env:KH_RESOURCE_REPO = '../KantaiHomo-Resources'
+npm test
+```
+
+下列命令用于维护随包基线。省略输出目录时覆盖应用内的目标表和许可，更新前先在独立输出目录检查候选。发布新版 HAP 更换随包基线前，需保留旧存档对应的目标定义用于迁移。
+
 ```text
-node scripts/update-quest-goals.mjs [本地 questgoal.json]
+node scripts/update-quest-goals.mjs [本地 questgoal.json] [输出目录]
 node scripts/test-quest-tracking.cjs [typescript 模块路径]
 ```
 
-更新来源为 poi 的 `assets/data/fcd/questgoal.json`，脚本仅转换数据格式；变更后运行测试检查字段覆盖。构建不需要下载数据。
+来源为 poi 的 `assets/data/fcd/questgoal.json`。脚本检查整组任务表并更新许可中的版本。构建不需要下载数据。
 
 真机验收：打开多页任务列表；为第一舰队换旗舰／换船观察 🆗；接取日常后补给、入渠、批量废弃；取消后执行操作应不增加，重新接取后继续；重启检查计数恢复；出击后查看 Boss 与击沉子目标。

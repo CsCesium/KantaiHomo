@@ -72,6 +72,8 @@ export interface QuestCountEvent {
 export interface QuestCountRecord {
   quest: QuestSnapshot;
   counts: Record<string, number>;
+  /** Matching rules for each persisted count. Older v1 records use the original bundled definitions. */
+  goalRules?: Record<string, string>;
   estimated: boolean;
   /** Keep a manual correction until the server reports a different progress band. */
   correctedAtFlag?: number;

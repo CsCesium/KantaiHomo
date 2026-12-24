@@ -88,6 +88,11 @@ function harness(t) {
         if (!state.release) throw new Error('offline');
         const { bytes, hash, envelope } = state.release;
         const manifest = url === manifestUrl;
+        if (state.release.questHash && url === base + 'objects/sha256/' + state.release.questHash) {
+          assert.equal(options.maxLimit, state.release.tables.length);
+          const data = state.badQuests || state.release.tables;
+          return { responseCode: 200, result: Uint8Array.from(data).buffer };
+        }
         if (!manifest) assert.equal(url, base + 'objects/sha256/' + hash);
         assert.equal(options.maxLimit, manifest ? 32768 : bytes.length);
         const body = manifest ? envelope : state.badBytes || bytes;
@@ -128,7 +133,8 @@ function harness(t) {
     '@ohos.util': { default: util }, '@ohos.file.fs': { default: io },
     '@ohos.net.http': { default: http }, '@ohos.security.cryptoFramework': { default: framework },
   });
-  const deps = { '../../domain/models/remodel': model, '../../infra/referenceData': platform };
+  const deps = { '../../domain/models/remodel': model, '../../infra/referenceData': platform,
+    '../quests/tables': compile('features/quests/tables') };
   const manifest = compile('features/referenceData/manifest', deps);
   const store = compile('features/referenceData/store', { ...deps, './manifest': manifest });
   const preferences = new Map();
@@ -466,6 +472,157 @@ test('pending and busy updates cannot be overridden by old settings actions', as
   assert.equal((await after.snapshot()).manifest.revision, 2);
   assert.equal((await after.status()).pendingRevision, 0);
 });
+
+test('offline importer updates the goal snapshot and license together and rejects malformed input', t => {
+  const { execFileSync } = require('node:child_process');
+  const pathToData = path.join(main, 'resources/rawfile/data');
+  const original = JSON.parse(fs.readFileSync(path.join(pathToData, 'quest_goals.json')));
+  const data = Object.fromEntries(original.quests.map(({ id, type, resetInterval, goals }) =>
+    [id, { type, resetInterval, ...Object.fromEntries(goals.map(({ key, event, ...rest }) => [key, rest])) }]));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'kh-quest-candidate-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const input = path.join(temp, 'poi.json');
+  const run = () => execFileSync(process.execPath,
+    [path.resolve(__dirname, 'update-quest-goals.mjs'), input, temp], { stdio: 'pipe', windowsHide: true });
+  const version = '2027/01/03/04';
+  fs.writeFileSync(input, JSON.stringify({ meta: { version }, data }));
+  run();
+  const goals = path.join(temp, 'quest_goals.json');
+  const license = path.join(temp, 'quest_goals.LICENSE.txt');
+  const before = fs.readFileSync(goals, 'utf8');
+  assert.deepEqual(JSON.parse(before), { ...original, version });
+  assert(fs.readFileSync(license, 'utf8').includes('version ' + version));
+  data[original.quests[0].id][original.quests[0].goals[0].key].unknown = 1;
+  fs.writeFileSync(input, JSON.stringify({ meta: { version: '2027/01/03/05' }, data }));
+  assert.throws(run, /Invalid quest goal/);
+  assert.equal(fs.readFileSync(goals, 'utf8'), before);
+  assert(fs.readFileSync(license, 'utf8').includes('version ' + version));
+});
+
+function questRelease(revision, change = 0, edit = () => {}, changeGroup = () => {}) {
+  const read = name => fs.readFileSync(path.join(main, 'resources/rawfile/data/quest_' + name), 'utf8');
+  const data = {
+    goals: JSON.parse(read('goals.json')), formations: JSON.parse(read('req.json')),
+    nations: JSON.parse(read('nations.json')), license: read('goals.LICENSE.txt').replaceAll('\r\n', '\n'),
+  };
+  data.goals.quests[0].goals[0].required += change;
+  edit(data);
+  const tables = Buffer.from(JSON.stringify(data));
+  const questHash = sha(tables);
+  const release = makeRelease(revision, 0, payload => {
+    payload.groups.quests = { schema: 1, minVersionCode: version, requires: ['quests.v1'],
+      sourceVersion: data.goals.version, objects: { tables: { bytes: tables.length, sha256: questHash } } };
+    changeGroup(payload.groups.quests);
+  });
+  return { ...release, tables, questHash };
+}
+
+test('one manifest, separate caches, session pinning and independent quest rollback and resume', async t => {
+  const { state, ui, openApp } = harness(t);
+  state.release = makeRelease(1);
+  await ui.checkReferenceNow();
+  const original = await ui.loadQuestTables();
+  assert.equal((await ui.referenceStatus()).quests.source, '随包');
+  state.release = questRelease(2, 1);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.equal((await ui.referenceStatus()).quests.next, 'Beta r2');
+  assert.equal(state.requests.length, 4);
+  assert.equal(await ui.loadQuestTables(), original);
+  const next = openApp();
+  await automaticCheck(next);
+  assert.equal(state.requests.length, 4);
+  const active = await next.loadQuestTables();
+  assert.equal(active.goals.quests[0].goals[0].required, original.goals.quests[0].goals[0].required + 1);
+  assert.equal(active.formations.length, original.formations.length);
+  assert.equal((await next.referenceStatus()).quests.source, 'Beta r2');
+  state.release = questRelease(3, 2);
+  await next.checkReferenceNow();
+  assert.equal((await next.referenceStatus()).quests.meta.previousRevision, 2);
+  await next.rollbackReference(3, 2, true);
+  const held = openApp();
+  await held.checkReferenceNow();
+  assert.equal((await held.referenceStatus()).revision, 3);
+  assert.equal((await held.referenceStatus()).quests.meta.skippedRevision, 3);
+  assert.equal((await held.referenceStatus()).quests.revision, 2);
+  state.release = null;
+  await held.resumeReference(3, true);
+  assert.equal((await held.referenceStatus()).quests.next, 'Beta r3');
+  assert.equal((await openApp().referenceStatus()).quests.revision, 3);
+});
+
+test('unusable quest updates leave the whole last good group active without blocking remodel', async t => {
+  const { state, ui, openApp, dir } = harness(t);
+  state.release = questRelease(2, 1);
+  await ui.checkReferenceNow();
+  const hash = state.release.questHash;
+  for (const bad of [
+    questRelease(3, 2, d => d.formations[0].要求 = [{ 国籍: ['?'], 等于: 1 }]),
+    questRelease(4, 2, d => d.license = ''),
+    questRelease(5, 2, d => d.goals.quests[0].goals[0].unknown = true),
+    questRelease(6, 2, undefined, g => g.requires = ['quests.v2']),
+    questRelease(7, 2, undefined, g => g.sourceVersion = 'other'),
+  ]) {
+    state.release = bad;
+    await ui.checkReferenceNow();
+    assert(ui.referenceFailed());
+    assert.equal((await openApp().referenceStatus()).quests.revision, 2);
+  }
+  assert.equal((await ui.referenceStatus()).revision, 7);
+  state.release = questRelease(8, 2);
+  state.badQuests = Buffer.from('truncated');
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).quests.meta.pendingRevision, 8);
+  state.badQuests = null;
+  state.release = questRelease(8, 3);
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).quests.revision, 2);
+  state.release = questRelease(8, 2);
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).quests.revision, 8);
+  fs.writeFileSync(path.join(dir, 'quests/objects', state.release.questHash), 'broken');
+  assert.equal((await openApp().referenceStatus()).quests.revision, 2);
+  fs.writeFileSync(path.join(dir, 'quests/objects', hash), 'broken');
+  assert.equal((await openApp().referenceStatus()).quests.source, '随包');
+});
+
+test('skipping the first quest version persists, and never changes the remodel selection', async t => {
+  const { state, ui, openApp } = harness(t);
+  state.release = questRelease(2);
+  await ui.checkReferenceNow();
+  await ui.rollbackReference(2, 0, true);
+  const app = openApp();
+  await app.checkReferenceNow();
+  const info = await app.referenceStatus();
+  assert.equal(info.quests.revision, 0);
+  assert.equal(info.quests.meta.canResume, true);
+  assert.equal(info.revision, 2);
+  await app.resumeReference(2, true);
+  assert.equal((await openApp().referenceStatus()).quests.source, 'Beta r2');
+});
+
+// Optional local interoperability check, using the exact payload from the sibling publisher.
+if (process.env.KH_RESOURCE_REPO) {
+  test('the resource project produces a beta payload this client can install', async t => {
+    const fromRepo = name => import(require('node:url').pathToFileURL(
+      path.resolve(process.env.KH_RESOURCE_REPO, 'scripts', name + '.mjs')).href);
+    const { makePayload } = await fromRepo('manifest');
+    const quests = await (await fromRepo('quests')).readQuests();
+    const data = await (await fromRepo('remodel')).readRemodel();
+    const { objects: [bytes, tables], payload } = makePayload(data, 'beta', 2, Date.now(), quests);
+    const { state, ui, openApp } = harness(t);
+    state.release = { bytes, hash: sha(bytes), tables, questHash: sha(tables), envelope: Buffer.from(JSON.stringify({
+      keyId: 'beta-bd64ce495cc35418', payloadBase64: payload.toString('base64'),
+      signatureBase64: crypto.sign('sha256', payload, keys.privateKey).toString('base64'),
+    })) };
+    await ui.checkReferenceNow();
+    assert.equal(ui.referenceFailed(), false);
+    assert.equal(state.requests.length, 3);
+    const app = openApp();
+    assert.equal((await app.referenceStatus()).quests.revision, 2);
+    assert.equal(JSON.stringify(await app.loadQuestTables()), tables.toString());
+  });
+}
 
 if (process.env.KH_VERIFY_LIVE_BETA === '1') {
   test('live Pages manifest and its object activate with the app public key', async t => {

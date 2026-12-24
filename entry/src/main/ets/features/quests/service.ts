@@ -1,5 +1,4 @@
-import util from '@ohos.util';
-import { getAppContext } from '../../infra/appContext';
+import { bundledQuests, loadQuestTables } from '../referenceData';
 import { getActiveUserKey } from '../../infra/storage/db';
 import { kvGetString, kvSet } from '../../infra/storage/kv';
 import { listMasters } from '../../infra/storage/dao/ship';
@@ -15,7 +14,7 @@ import { satisfiesWorkshop } from './workshop';
 import type { QuestSnapshot } from '../state/type';
 import { extractQuestEvents, QuestApiData, QuestEventContext, QuestBattleContext } from './events';
 import { QuestShipCatalog, QuestShipMaster } from './shipMetadata';
-import type { QuestFleetShip, QuestFormationDefinition, QuestGoalFile, QuestGoalProgress, QuestProgressView } from './types';
+import type { QuestFleetShip, QuestFormationDefinition, QuestGoalProgress, QuestProgressView } from './types';
 
 interface QuestRawMaster { api_id: number; api_name: string; api_stype?: number; api_ctype?: number; api_aftershipid?: string; }
 interface QuestResponseData extends QuestApiData {
@@ -41,16 +40,13 @@ const TRACKED_ENDPOINTS = new Set<string>([
   '/api_req_kousyou/remodel_slot', '/api_req_kaisou/powerup', '/api_req_kousyou/destroyitem2',
 ]);
 
-async function readResource(file: string): Promise<string> {
-  const content = await getAppContext().resourceManager.getRawFileContent(`data/${file}`);
-  return new util.TextDecoder('utf-8').decode(content);
-}
 async function loadData(): Promise<void> {
-  const data = await Promise.all([readResource('quest_req.json'), readResource('quest_goals.json'),
-    readResource('quest_nations.json')]);
-  formations = JSON.parse(data[0]) as QuestFormationDefinition[];
-  counter = new QuestCounter((JSON.parse(data[1]) as QuestGoalFile).quests);
-  catalog.setNations(JSON.parse(data[2]) as Record<string, number[]>);
+  const tables = await loadQuestTables();
+  const baseline = await bundledQuests();
+  const next = new QuestCounter(tables.goals.quests, baseline.goals.quests);
+  formations = tables.formations;
+  catalog.setNations(tables.nations);
+  counter = next;
 }
 function notify(): void { listeners.forEach(listener => listener()); }
 function publishQuests(): void {

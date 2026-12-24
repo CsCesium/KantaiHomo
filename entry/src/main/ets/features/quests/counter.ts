@@ -1,6 +1,6 @@
 import type { QuestListPage } from '../../domain/models/struct/quest';
 import type { QuestSnapshot } from '../state/type';
-import type { QuestCountEvent, QuestCountRecord, QuestGoal, QuestGoalDefinition, QuestProgressView } from './types';
+import type { QuestCountEvent, QuestCountRecord, QuestGoal, QuestGoalDefinition, QuestProgressView, QuestShipConstraint } from './types';
 import { matchesQuestGoal } from './goalMatcher';
 
 const DAY = 86400000;
@@ -58,12 +58,36 @@ export class QuestPageAccumulator {
   }
 }
 
+function sorted<T>(values?: T[]): T[] | undefined {
+  return values ? Array.from(new Set(values)).sort() : undefined;
+}
+function constraints(values?: QuestShipConstraint[]): string[] | undefined {
+  return sorted(values?.map(group => JSON.stringify([sorted(group[0]), group[1], !!group[2]])));
+}
+// Keep this in sync with matchesQuestGoal. Display names and the target cap do not change event identity.
+function rule(g: QuestGoal): string {
+  return JSON.stringify([g.event, sorted(g.maparea), sorted(g.mapcell), sorted(g.flagshipId), sorted(g.secondshipId),
+    sorted(g.flagshiptype), sorted(g.flagshipclass), sorted(g.secondshipclass), constraints(g.escortshipId),
+    constraints(g.escortshipIdAll), constraints(g.escortshiptype), constraints(g.escortshipclass),
+    sorted(g.banshiptype), g.fleetlimit, sorted(g.shipType), sorted(g.mission), sorted(g.slotitemType2),
+    sorted(g.slotitemId), sorted(g.materialShipType), g.materialShipType ? g.materialShipMinCount ?? 3 : 0,
+    sorted(g.times)]);
+}
+
+function rules(definition?: QuestGoalDefinition): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const goal of definition?.goals ?? []) result[goal.key] = rule(goal);
+  return result;
+}
+
 export class QuestCounter {
   private records = new Map<number, QuestCountRecord>();
   private definitions = new Map<number, QuestGoalDefinition>();
   readonly pages = new QuestPageAccumulator();
-  constructor(definitions: QuestGoalDefinition[]) {
+  private legacy = new Map<number, QuestGoalDefinition>();
+  constructor(definitions: QuestGoalDefinition[], legacy: QuestGoalDefinition[] = definitions) {
     definitions.forEach(def => this.definitions.set(def.id, def));
+    legacy.forEach(def => this.legacy.set(def.id, def));
   }
   restore(text: string, now: number): void {
     this.records.clear();
@@ -74,10 +98,17 @@ export class QuestCounter {
       for (const record of saved) {
         if (record.quest?.questId > 0 && record.counts && typeof record.counts === 'object' &&
             !Array.isArray(record.counts) && typeof record.period === 'string') {
-          for (const goal of this.definitions.get(record.quest.questId)?.goals ?? []) {
-            const count = record.counts[goal.key];
+          const id = record.quest.questId;
+          const prior = record.goalRules ?? rules(this.legacy.get(id));
+          const definition = this.definitions.get(id);
+          const current = definition ? rules(definition) : prior;
+          for (const goal of definition?.goals ?? []) {
+            const compatible = prior[goal.key] === current[goal.key];
+            if (!compatible) delete record.correctedAtFlag;
+            const count = compatible ? record.counts[goal.key] : NaN;
             record.counts[goal.key] = Number.isFinite(count) ? Math.max(0, Math.min(goal.required, count)) : goal.init ?? 0;
           }
+          record.goalRules = current;
           record.estimated = true; // Other clients may have advanced the quest while this app was closed.
           this.records.set(record.quest.questId, record);
         }
@@ -119,7 +150,7 @@ export class QuestCounter {
       const def = this.definitions.get(quest.questId);
       let record = this.records.get(quest.questId);
       if (!record) {
-        record = { quest, counts: {}, estimated: true,
+        record = { quest, counts: {}, goalRules: rules(def), estimated: true,
           period: questPeriod(goalType(quest, def), now), resetPeriod: questPeriod(def?.resetInterval ?? 0, now) };
         this.records.set(quest.questId, record);
       }

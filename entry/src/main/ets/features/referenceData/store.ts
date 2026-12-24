@@ -1,6 +1,8 @@
 import { ImprovementFile, natural } from '../../domain/models/remodel';
 import { download, encode, pruneObjects, readBytes, replaceBytes, utf8 } from '../../infra/referenceData';
-import { authenticate, BETA_ROOT, checkCandidate, Manifest, MANIFEST_URL, MAX_MANIFEST, verifyTable } from './manifest';
+import type { QuestTables } from '../quests/tables';
+import { authenticate, BETA_ROOT, Channel, checkCandidate, Manifest, MANIFEST_URL, MAX_MANIFEST,
+  readChannel, selectGroup, verifyQuests, verifyTable } from './manifest';
 
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
 const RETRY_DELAY = 5 * 60 * 1000;
@@ -12,8 +14,8 @@ interface Index {
   rollbackTo?: number;
 }
 
-export interface Snapshot {
-  data: ImprovementFile;
+export interface Snapshot<T> {
+  data: T;
   manifest: Manifest;
   previous: boolean;
 }
@@ -31,27 +33,36 @@ function indexBytes(manifest: Manifest, checkedAt: number, rollbackTo?: number):
   return encode(JSON.stringify(index));
 }
 
-export class RemodelStore {
+async function fetchChannel(): Promise<Channel> {
+  return readChannel(utf8(await download(MANIFEST_URL, MAX_MANIFEST)));
+}
+
+class ReferenceStore<T> {
+  private name: string;
+  private verify: (manifest: Manifest, bytes: Uint8Array) => Promise<T>;
   private dir: string;
   private version: number;
   private local: Promise<void>;
   private pending: Promise<void> | null = null;
   private floor: Manifest | null = null;
-  private current: Snapshot | null = null;
+  private current: Snapshot<T> | null = null;
   private nextCheck: number = 0;
   private checkedAt: number = 0;
   private skipped: Manifest | null = null;
   private switching: boolean = false;
   private forceCheck: boolean = false;
 
-  constructor(filesDir: string, versionCode: number) {
-    this.dir = filesDir + '/reference-data/beta/v1/';
+  constructor(filesDir: string, versionCode: number, name: string,
+    verify: (manifest: Manifest, bytes: Uint8Array) => Promise<T>) {
+    this.dir = filesDir + '/reference-data/beta/v1/' + (name === 'remodel' ? '' : name + '/');
+    this.name = name;
+    this.verify = verify;
     this.version = versionCode;
     this.local = this.restore();
   }
 
   // Page loads wait for disk only. Already open pages keep their original snapshot.
-  async snapshot(): Promise<Snapshot | null> {
+  async snapshot(): Promise<Snapshot<T> | null> {
     await this.local;
     return this.current;
   }
@@ -71,11 +82,18 @@ export class RemodelStore {
     };
   }
 
-  refresh(force: boolean = false): Promise<void> {
+  async trusted(): Promise<Manifest | null> {
+    await this.local;
+    return this.floor;
+  }
+
+  due(): boolean { return Date.now() >= this.nextCheck; }
+
+  refresh(force: boolean = false, channel?: Promise<Channel>): Promise<void> {
     if (this.switching) return Promise.reject(new Error('Switch in progress'));
     if (force) this.forceCheck = true;
     if (!this.pending) {
-      this.pending = this.update().catch((error: Error) => {
+      this.pending = this.update(channel).catch((error: Error) => {
         this.nextCheck = Date.now() + RETRY_DELAY;
         throw error;
       }).finally(() => {
@@ -118,12 +136,12 @@ export class RemodelStore {
     }
   }
 
-  private async previous(active: Manifest, restoredRevision?: number): Promise<Snapshot | null> {
+  private async previous(active: Manifest, restoredRevision?: number): Promise<Snapshot<T> | null> {
     try {
       const bytes = await readBytes(this.dir + 'previous.json', 2 * MAX_MANIFEST);
       if (!bytes) return null;
       const index = JSON.parse(utf8(bytes)) as Index;
-      const manifest = await authenticate(index.envelope, this.version);
+      const manifest = await authenticate(index.envelope, this.version, this.name);
       if (manifest.revision >= active.revision || manifest.object.sha256 === active.object.sha256) return null;
       // Expiry blocks a new selection, but not an already selected offline snapshot.
       if (restoredRevision !== undefined ? manifest.revision !== restoredRevision : manifest.expiresAt <= Date.now()) {
@@ -135,10 +153,10 @@ export class RemodelStore {
     return null;
   }
 
-  private async cached(manifest: Manifest): Promise<ImprovementFile | null> {
+  private async cached(manifest: Manifest): Promise<T | null> {
     try {
       const bytes = await readBytes(this.dir + 'objects/' + manifest.object.sha256, manifest.object.bytes);
-      if (bytes) return await verifyTable(manifest, bytes);
+      if (bytes) return await this.verify(manifest, bytes);
     } catch (_) {
       // Missing, truncated or stale objects can be fetched again at the same revision.
     }
@@ -149,7 +167,7 @@ export class RemodelStore {
     // Keep the highest authenticated revision even if its object cannot be used.
     try {
       const trusted = await readBytes(this.dir + 'trusted.json', MAX_MANIFEST);
-      if (trusted) this.floor = await authenticate(utf8(trusted), this.version);
+      if (trusted) this.floor = await authenticate(utf8(trusted), this.version, this.name);
     } catch (_) {
       // The two activated snapshots are independently signed.
     }
@@ -158,7 +176,7 @@ export class RemodelStore {
         const bytes = await readBytes(this.dir + name, 2 * MAX_MANIFEST);
         if (!bytes) continue;
         const index = JSON.parse(utf8(bytes)) as Index;
-        const manifest = await authenticate(index.envelope, this.version);
+        const manifest = await authenticate(index.envelope, this.version, this.name);
         if (this.floor && manifest.revision === this.floor.revision && manifest.digest !== this.floor.digest) continue;
         if (!this.floor || manifest.revision > this.floor.revision) this.floor = manifest;
         if (name === 'active.json') {
@@ -184,14 +202,15 @@ export class RemodelStore {
     }
   }
 
-  private async update(): Promise<void> {
+  private async update(channel?: Promise<Channel>): Promise<void> {
     await this.local;
     if (!this.forceCheck && Date.now() < this.nextCheck) return;
-    const raw = await download(MANIFEST_URL, MAX_MANIFEST);
-    const candidate = await authenticate(utf8(raw), this.version);
+    const signed = await (channel ?? fetchChannel());
+    if (this.name === 'quests' && !signed.groups.quests && !this.floor) return;
+    const candidate = selectGroup(signed, this.version, this.name);
     checkCandidate(candidate, this.floor, Date.now());
     if (!this.floor || candidate.revision > this.floor.revision) {
-      await replaceBytes(this.dir + 'trusted.json', raw);
+      await replaceBytes(this.dir + 'trusted.json', encode(candidate.envelope));
       this.floor = candidate;
     }
     if (candidate.revision === this.skipped?.revision) {
@@ -209,10 +228,10 @@ export class RemodelStore {
     let data = await this.cached(candidate);
     if (!data) {
       const bytes = await download(BETA_ROOT + 'objects/sha256/' + hash, candidate.object.bytes);
-      await verifyTable(candidate, bytes);
+      await this.verify(candidate, bytes);
       await replaceBytes(this.dir + 'objects/' + hash, bytes);
       data = await this.cached(candidate);
-      if (!data) throw new Error('Remodel object readback failed');
+      if (!data) throw new Error('Reference object readback failed');
     }
 
     const old = this.current;
@@ -233,4 +252,33 @@ export class RemodelStore {
       try { await pruneObjects(this.dir + 'objects', hash, old?.manifest.object.sha256 ?? ''); } catch (_) {}
     }
   }
+}
+
+export class RemodelStore extends ReferenceStore<ImprovementFile> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'remodel', verifyTable);
+  }
+}
+
+export class QuestStore extends ReferenceStore<QuestTables> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'quests', verifyQuests);
+  }
+}
+
+// Share one verified response. A failed group keeps its own snapshot and retry deadline.
+export async function refreshAll(remodel: RemodelStore, quests: QuestStore, force: boolean = false): Promise<void> {
+  const first = await remodel.trusted();
+  const second = await quests.trusted();
+  if (!force && !remodel.due() && (!(second || first?.groups.quests) || !quests.due())) return;
+  const channel = fetchChannel().then(signed => {
+    checkCandidate(signed, first, Date.now());
+    checkCandidate(signed, second, Date.now());
+    return signed;
+  });
+  const results = await Promise.all([
+    remodel.refresh(true, channel).then(() => true).catch(() => false),
+    quests.refresh(true, channel).then(() => true).catch(() => false),
+  ]);
+  if (!results.every(ok => ok)) throw new Error('Reference update incomplete');
 }

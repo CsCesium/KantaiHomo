@@ -1476,7 +1476,7 @@ struct Setting {
 
             this.DangerActionRow(
               '清除资源缓存',
-              '清理游戏图片和音频，不影响改修资料或 Cookies',
+              '清理游戏图片和音频，不影响游戏资料更新或 Cookies',
               '立即清除',
               () => { void this.doClearResourceCache(); }
             )

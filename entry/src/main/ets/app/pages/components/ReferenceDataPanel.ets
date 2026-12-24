@@ -53,22 +53,25 @@ export default struct ReferenceDataPanel {
     }
   }
 
-  private async switchSource(info: ReferenceStatus): Promise<void> {
+  private async switchSource(info: ReferenceStatus, quests: boolean = false): Promise<void> {
     if (this.activity) return;
-    if (info.meta.canResume) {
-      await resumeReference(info.meta.skippedRevision);
+    const meta = quests ? info.quests.meta : info.meta;
+    const revision = quests ? info.quests.revision : info.revision;
+    if (meta.canResume) {
+      await resumeReference(meta.skippedRevision, quests);
       return;
     }
-    const previous = info.meta.previousRevision;
+    const previous = meta.previousRevision;
     const target = previous ? 'Beta r' + previous : '随包资料';
     try {
       const result = await this.getUIContext().getPromptAction().showDialog({
         title: '切换到' + (previous ? ' ' : '') + target + '？',
-        message: `将跳过 r${info.revision}，直到你手动恢复或有更高版本。收藏不受影响。`,
+        message: `将跳过 r${revision}，直到你手动恢复或有更高版本。` +
+          (quests ? '任务资料在重启应用后切换，条件变化的目标将重新计数。' : '收藏不受影响。'),
         buttons: [{ text: '取消', color: '#8095A8' }, { text: '确认切换', color: '#E0AD7A' }],
       });
       if (result.index === 1 && this.unsubscribe && !this.activity) {
-        await rollbackReference(info.revision, previous);
+        await rollbackReference(revision, previous, quests);
       }
     } catch (_) {
       // Dismissing the confirmation leaves the active snapshot unchanged.
@@ -82,6 +85,40 @@ export default struct ReferenceDataPanel {
       Blank()
       Text(value()).fontSize(13).fontColor('#B0C6D5')
     }.width('100%')
+  }
+
+  @Builder
+  private Quests() {
+    Row({ space: 10 }) {
+      Column({ space: 4 }) {
+        Text('任务资料').fontSize(16).fontWeight(FontWeight.Medium).fontColor('#D3C3AC')
+        Text(`${this.info!.quests.count} 个任务  ·  ${this.info!.quests.formations} 个编成方案`)
+          .fontSize(12).fontColor('#8BA5B6')
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      Text(this.info!.quests.source).fontSize(12).fontColor('#86CAC1')
+        .backgroundColor('#132933').borderRadius(6)
+        .padding({ left: 9, right: 9, top: 5, bottom: 5 })
+    }.width('100%')
+    this.Detail('任务目标版本', () => this.info!.quests.version)
+    if (this.info!.quests.next) {
+      this.Detail('下次启动生效', () => this.info!.quests.next)
+    }
+    if (this.info!.quests.meta.skippedRevision) {
+      this.Detail('任务已跳过', () => 'Beta r' + this.info!.quests.meta.skippedRevision)
+    }
+    if (this.info!.quests.meta.pendingRevision) {
+      this.Detail('任务下载待重试', () => 'Beta r' + this.info!.quests.meta.pendingRevision)
+    }
+    if (this.info!.quests.meta.canResume ||
+      (this.info!.quests.revision && !this.info!.quests.meta.skippedRevision)) {
+      Button(this.info!.quests.meta.canResume ? '恢复任务资料 r' + this.info!.quests.meta.skippedRevision :
+        (this.info!.quests.meta.previousRevision ? '回退任务资料到 r' + this.info!.quests.meta.previousRevision :
+          '使用随包任务资料'), { type: ButtonType.Normal })
+        .id('reference-quest-switch').width('100%').height(38).borderRadius(8)
+        .fontSize(14).fontColor('#A3BACB').backgroundColor('#0E1820')
+        .border({ width: 1, color: '#284459' }).enabled(!this.activity)
+        .onClick(() => { if (this.info) void this.switchSource(this.info, true); })
+    }
   }
 
   @Builder
@@ -101,6 +138,8 @@ export default struct ReferenceDataPanel {
         .padding({ left: 9, right: 9, top: 5, bottom: 5 })
     }.width('100%')
     Divider().color('#1C3348')
+    this.Quests()
+    Divider().color('#1C3348')
     Row({ space: 12 }) {
       Column({ space: 4 }) {
         Text('自动更新').fontSize(15).fontColor('#C1CED7')
@@ -109,7 +148,7 @@ export default struct ReferenceDataPanel {
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       Toggle({ type: ToggleType.Switch, isOn: this.automatic })
         .id('reference-auto')
-        .accessibilityText('改修资料自动更新')
+        .accessibilityText('游戏资料自动更新')
         .selectedColor('#6A9AB5')
         .switchPointColor('#FFFFFF')
         .enabled(!this.activity)
@@ -119,15 +158,15 @@ export default struct ReferenceDataPanel {
           void setReferenceAutoUpdate(enabled);
         })
     }.width('100%')
-    this.Detail('上次成功检查', () => formatTime(this.info!.meta.checkedAt))
+    this.Detail('改修上次成功检查', () => formatTime(this.info!.meta.checkedAt))
     if (this.info!.expiresAt) {
-      this.Detail('清单有效期至', () => formatTime(this.info!.expiresAt))
+      this.Detail('改修清单有效期至', () => formatTime(this.info!.expiresAt))
     }
     if (this.info!.meta.skippedRevision) {
-      this.Detail('已跳过', () => 'Beta r' + this.info!.meta.skippedRevision)
+      this.Detail('改修已跳过', () => 'Beta r' + this.info!.meta.skippedRevision)
     }
     if (this.info!.meta.pendingRevision) {
-      this.Detail('待生效', () => 'Beta r' + this.info!.meta.pendingRevision + ' · 需重试')
+      this.Detail('改修待生效', () => 'Beta r' + this.info!.meta.pendingRevision + ' · 需重试')
     }
     if (this.message || this.activity) {
       Text(this.activity || this.message)
@@ -142,7 +181,7 @@ export default struct ReferenceDataPanel {
         .onClick(() => { void checkReferenceNow(); })
       if (this.info!.meta.canResume || (this.info!.revision && !this.info!.meta.skippedRevision)) {
         Button(this.info!.meta.canResume ? '恢复 r' + this.info!.meta.skippedRevision :
-          (this.info!.meta.previousRevision ? '回退到 r' + this.info!.meta.previousRevision : '使用随包资料'),
+          (this.info!.meta.previousRevision ? '改修回退到 r' + this.info!.meta.previousRevision : '使用随包改修资料'),
           { type: ButtonType.Normal })
           .id('reference-switch')
           .layoutWeight(1).height(42).borderRadius(8)
