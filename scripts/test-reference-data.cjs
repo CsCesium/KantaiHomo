@@ -33,6 +33,7 @@ const equipmentRules = compile('features/panel/equipmentRules');
 const expeditionRules = compile('features/expedition/expeditionRules');
 const routeRules = compile('features/routePrediction/atlasRules');
 const avatarRules = compile('features/game/avatarIndex');
+const avatarPolicy = compile('features/game/shipAvatar', { './avatarIndex': avatarRules });
 const routeAtlas = require('../entry/src/main/resources/rawfile/data/routes.json');
 const expeditionTable = require('../entry/src/main/resources/rawfile/data/expedition_req.json');
 const originalEquipment = require('../entry/src/main/resources/rawfile/data/equipment_classification.json');
@@ -77,6 +78,7 @@ function harness(t) {
       fs.renameSync(a, b);
     },
     listFile: fs.readdirSync, unlink: fs.unlinkSync,
+    lstat: fs.lstatSync, utimes: (file, time) => fs.utimesSync(file, new Date(time), new Date(time)),
   };
   const http = {
     HttpDataType: { ARRAY_BUFFER: 3 }, RequestMethod: { GET: 'GET' },
@@ -88,6 +90,23 @@ function harness(t) {
         assert.equal(options.header, undefined);
         assert.equal(options.method, 'GET');
         assert.equal(options.expectDataType, 3);
+        if (state.loopback) {
+          assert.ok(url.startsWith(base));
+          const target = new URL(url.slice(base.length), state.loopback.base);
+          assert.equal(target.hostname, '127.0.0.1');
+          return new Promise((resolve, reject) => {
+            require('node:https').get(target, { ca: state.loopback.ca, agent: false }, res => {
+              const chunks = [];
+              res.on('data', chunk => chunks.push(chunk));
+              res.on('error', reject);
+              res.on('end', () => {
+                const bytes = Buffer.concat(chunks);
+                if (bytes.length > options.maxLimit) return reject(new Error('Response over limit'));
+                resolve({ responseCode: res.statusCode, result: Uint8Array.from(bytes).buffer });
+              });
+            }).on('error', reject);
+          });
+        }
         if (state.live) {
           const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
           return { responseCode: response.status, result: await response.arrayBuffer() };
@@ -96,6 +115,12 @@ function harness(t) {
         if (!state.release) throw new Error('offline');
         const { bytes, hash, envelope } = state.release;
         const manifest = url === manifestUrl;
+        const image = state.images?.get(url);
+        if (image) {
+          assert.equal(options.maxLimit, image.length);
+          if (state.onImage) await state.onImage(url);
+          return { responseCode: 200, result: Uint8Array.from(state.corruptImage || image).buffer };
+        }
         if (state.release.avatarHash && url === base + 'objects/sha256/' + state.release.avatarHash) {
           assert.equal(options.maxLimit, state.release.avatarIndex.length);
           return { responseCode: 200, result: Uint8Array.from(state.release.avatarIndex).buffer };
@@ -166,9 +191,15 @@ function harness(t) {
     '../quests/tables': compile('features/quests/tables'), '../panel/equipmentRules': equipmentRules };
   const manifest = compile('features/referenceData/manifest', deps);
   const store = compile('features/referenceData/store', { ...deps, './manifest': manifest });
+  const files = compile('infra/avatarFiles', {
+    '@ohos.file.fs': { default: io },
+    '@ohos.file.fileuri': { default: { getUriFromPath: p => require('node:url').pathToFileURL(p).href } },
+  });
+  const avatarCache = compile('features/referenceData/avatarCache', { ...deps, './manifest': manifest,
+    '../../infra/avatarFiles': files, '../game/shipAvatar': avatarPolicy });
   const preferences = new Map();
   const openApp = (panel = panelModule()) => compile('features/referenceData/index', {
-    ...deps, './store': store, './manifest': manifest, '../panel/equipmentClassification': panel,
+    ...deps, './store': store, './manifest': manifest, './avatarCache': avatarCache, '../panel/equipmentClassification': panel,
     '../../infra/storage/kv': {
       async kvGetBool(key, fallback) { return preferences.get(key) ?? fallback; },
       async kvSet(key, value) {
@@ -195,7 +226,8 @@ function harness(t) {
     return restart();
   };
   const avatars = () => new store.AvatarIndexStore(root, state.installedVersion);
-  return { state, dir, ui: openApp(), openApp, restart, due, manifest, avatars };
+  const cache = budget => new avatarCache.AvatarCache(root, async id => packagedAvatar(id), budget);
+  return { state, dir, ui: openApp(), openApp, restart, due, manifest, avatars, cache };
 }
 
 const first = JSON.parse(compile('../../ohosTest/ets/test/betaFixture').SIGNED_BETA_V1);
@@ -956,7 +988,6 @@ test('route topology is verified before download and rechecked from authenticate
   assert.equal((await openApp().referenceStatus()).routes.source, '随包');
 });
 
-const avatarPolicy = compile('features/game/shipAvatar', { './avatarIndex': avatarRules });
 const packagedAvatar = id => fs.readFileSync(path.join(main, 'resources/rawfile/ship/avatar', id + '.png'));
 function avatarSample(id, ids = [id]) {
   const bytes = packagedAvatar(id);
@@ -1048,8 +1079,276 @@ test('visible avatars share download slots and eviction protects in-use content'
   assert.equal(avatarEvictions(files, new Set(['3', '1']), 16, 30), null);
 });
 
+async function waitForAvatar(condition) {
+  const until = Date.now() + 6000;
+  while (!condition()) {
+    if (Date.now() >= until) assert.fail('Timed out waiting for avatar state');
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
+function imageServer(state, ...ids) {
+  state.images = new Map(ids.map(id => {
+    const bytes = packagedAvatar(id);
+    return [base + 'objects/sha256/' + sha(bytes), bytes];
+  }));
+  return () => state.requests.filter(url => state.images.has(url));
+}
+
+test('avatar subscriptions reuse bundled bytes, fetch only visible changes and restore from disk offline', async t => {
+  const { ui, openApp, state, dir } = harness(t);
+  const hits = imageServer(state, 1, 2, 6);
+  const index = { schema: 1, version: 1, images: [
+    avatarSample(1), avatarSample(2, [900001, 900002]), avatarSample(6, [900003]),
+  ] };
+  state.release = avatarRelease(2, index);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.equal((await ui.referenceStatus()).avatars.count, 4);
+  assert.deepEqual(hits(), []);
+  const paths = new Map();
+  const stop = [1, 900001, 900002, 999999].map(id => ui.watchAvatar(id, url => paths.set(id, url)));
+  await waitForAvatar(() => paths.get(1) && paths.get(900002));
+  assert.equal(paths.get(1), avatarPolicy.getShipAvatarPath(1));
+  assert.equal(paths.get(900001), paths.get(900002));
+  assert.match(paths.get(900001), /^file:.*[a-f0-9]{64}\.png$/);
+  assert.equal(paths.has(999999), false);
+  assert.deepEqual(hits(), [base + 'objects/sha256/' + index.images[1].sha256]);
+  assert.deepEqual(structuredClone((await ui.referenceStatus()).avatarUsage), { files: 1, bytes: packagedAvatar(2).length });
+  stop.forEach(unsubscribe => unsubscribe());
+  await ui.setReferenceAutoUpdate(false);
+  state.release = null;
+  const offline = openApp();
+  const previousRequests = state.requests.length;
+  await automaticCheck(offline);
+  let local = '';
+  offline.watchAvatar(900001, url => { local = url; });
+  offline.watchAvatar(900003, () => {});
+  await waitForAvatar(() => local);
+  assert.equal(local, paths.get(900001));
+  assert.equal(state.requests.length, previousRequests);
+  await offline.rollbackReference(2, 0, 'avatars');
+  assert.equal(local, '');
+  assert.equal((await offline.referenceStatus()).avatars.source, '随包');
+  await offline.resumeReference(2, 'avatars');
+  await waitForAvatar(() => local);
+  const extra = path.join(dir, 'avatars/png/keep.txt');
+  fs.writeFileSync(extra, 'untouched');
+  await offline.clearAvatarCache();
+  assert.equal(local, '');
+  assert.equal((await offline.referenceStatus()).avatarUsage.files, 0);
+  assert.equal((await offline.referenceStatus()).avatars.revision, 2);
+  assert.ok(fs.existsSync(extra));
+  assert.equal(state.requests.length, previousRequests);
+});
+
+test('avatar jobs share three slots, drop hidden entries and never commit a stale image after clear', async t => {
+  const { cache, state, dir } = harness(t);
+  const ids = [1, 2, 6, 10];
+  const hits = imageServer(state, ...ids);
+  const images = ids.map((id, i) => avatarSample(id, [900001 + i]));
+  state.release = makeRelease(1);
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  state.onImage = () => hold;
+  const service = cache();
+  service.allowDownloads(true);
+  service.install({ schema: 1, version: 1, images });
+  const paths = [];
+  const stop = images.map(img => service.watch(img.ids[0], url => { if (url) paths.push(url); }));
+  await waitForAvatar(() => hits().length === 3);
+  stop[3]();
+  await service.clear();
+  release();
+  await waitForAvatar(() => !service.busy.size);
+  assert.equal(hits().length, 3);
+  assert.equal(paths.length, 0);
+  assert.equal((await service.usage()).bytes, 0);
+  assert.equal(fs.existsSync(path.join(dir, 'avatars/png')), false);
+  service.retry();
+  await waitForAvatar(() => paths.length === 3);
+  assert.equal((await service.usage()).files, 3);
+  assert.equal(hits().length, 6);
+  assert(!hits().some(url => url.includes(images[3].sha256)));
+});
+
+test('an old index response cannot displace a newer visible image or write it to the cache', async t => {
+  const { state, cache } = harness(t);
+  const hits = imageServer(state, 1, 2);
+  const service = cache();
+  const old = avatarSample(1, [900001]), next = avatarSample(2, [900001]);
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  state.onImage = url => url.endsWith(old.sha256) ? hold : Promise.resolve();
+  state.release = makeRelease(1);
+  service.allowDownloads(true);
+  service.install({ schema: 1, version: 1, images: [old] });
+  const shown = [];
+  service.watch(900001, url => { if (url) shown.push(url); });
+  await waitForAvatar(() => hits().length === 1);
+  service.install({ schema: 1, version: 2, images: [next] });
+  await waitForAvatar(() => shown.length === 1);
+  release();
+  await waitForAvatar(() => !service.busy.size);
+  assert.equal(shown.length, 1);
+  assert.ok(shown[0].includes(next.sha256));
+  assert.equal((await service.usage()).bytes, next.bytes);
+});
+
+test('damaged images, interrupted writes, retry and eviction respect the avatar budget and pinned files', async t => {
+  const { cache, state, dir } = harness(t);
+  const hits = imageServer(state, 1, 2);
+  const a = avatarSample(1, [900001]), b = avatarSample(2, [900002]);
+  const service = cache(Math.max(a.bytes, b.bytes));
+  const pathA = path.join(dir, 'avatars/png', a.sha256 + '.png');
+  const pathB = path.join(dir, 'avatars/png', b.sha256 + '.png');
+  fs.mkdirSync(path.dirname(pathA), { recursive: true });
+  fs.writeFileSync(pathA, 'corrupt');
+  fs.writeFileSync(pathB + '.tmp', 'partial');
+  state.release = makeRelease(1);
+  service.allowDownloads(true);
+  service.install({ schema: 1, version: 1, images: [a, b] });
+  state.corruptImage = Buffer.alloc(a.bytes);
+  const paths = [];
+  const stopA = service.watch(900001, url => { if (url) paths.push(url); });
+  await waitForAvatar(() => !service.busy.size);
+  assert.equal(hits().length, 1);
+  assert.equal(paths.length, 0);
+  assert(!fs.existsSync(pathA) && !fs.existsSync(pathB + '.tmp'));
+  state.corruptImage = null;
+  state.failRename = a.sha256 + '.png';
+  service.retry();
+  await waitForAvatar(() => !service.busy.size);
+  assert(!fs.existsSync(pathA + '.tmp'));
+  assert.equal(paths.length, 0);
+  state.failRename = '';
+  service.retry();
+  await waitForAvatar(() => paths.length === 1);
+  service.watch(900002, url => { if (url) paths.push(url); });
+  await waitForAvatar(() => !service.busy.size);
+  assert(fs.existsSync(pathA) && !fs.existsSync(pathB));
+  stopA();
+  service.retry();
+  await waitForAvatar(() => paths.length === 2);
+  assert(!fs.existsSync(pathA) && fs.existsSync(pathB));
+  assert.equal((await service.usage()).bytes, b.bytes);
+});
+
+test('expired indexes reuse disk only and resume visible downloads on renewal', async t => {
+  const { state, cache } = harness(t);
+  const hits = imageServer(state, 1, 2);
+  state.release = makeRelease(1);
+  const service = cache();
+  service.allowDownloads(true);
+  service.install({ schema: 1, version: 1, images: [avatarSample(1, [900001]), avatarSample(2, [900002])] });
+  let url = '';
+  const stop = service.watch(900001, value => { url = value; });
+  await waitForAvatar(() => url);
+  stop();
+  service.setExpiry(Date.now() - 1);
+  const paths = [];
+  service.watch(900001, value => paths.push(value));
+  service.watch(900002, value => paths.push(value));
+  await waitForAvatar(() => !service.busy.size);
+  assert.deepEqual(paths, [url]);
+  assert.equal(hits().length, 1);
+  service.setExpiry(Date.now() + 60000);
+  await waitForAvatar(() => paths.length === 2);
+  assert.equal(hits().length, 2);
+});
+
+test('a sidebar badge subscribes only while visible and recovers from a failed placeholder or stale callback', () => {
+  const source = fs.readFileSync(path.join(main, 'ets/app/pages/components/sidebar/ShipStatusBadge.ets'), 'utf8');
+  const definition = source.slice(source.indexOf('export default struct'), source.indexOf('  @Builder'))
+    .replace('export default struct', 'class')
+    .replace(/@(Param|Local|Computed)\s+/g, '').replace(/@Monitor\([^)]+\)/g, '') + '}';
+  const js = ts.transpileModule(definition, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+  const subscriptions = [];
+  const watch = (id, callback) => {
+    const sub = { id, callback, stopped: false };
+    subscriptions.push(sub);
+    return () => { sub.stopped = true; };
+  };
+  const Badge = new Function('watchAvatar', 'getShipAvatarPath', 'CanvasRenderingContext2D', 'RenderingContextSettings',
+    js + ';return ShipStatusBadge')(watch, avatarPolicy.getShipAvatarPath, class {}, class {});
+  const badge = new Badge();
+  badge.drawRing = () => {};
+  badge.ship = { masterId: 900001 };
+  badge.onShipChanged();
+  assert.equal(subscriptions.length, 0);
+  badge.onAvatarVisibility(true);
+  badge.onShipChanged();
+  assert.equal(subscriptions.length, 1);
+  const failed = badge.avatarUrl;
+  badge.avatarFailed(failed);
+  assert.equal(badge.shouldShowAvatarImage, false);
+  subscriptions[0].callback('file:///new.png');
+  badge.avatarFailed(failed);
+  assert.equal(badge.avatarUrl, 'file:///new.png');
+  assert.equal(badge.shouldShowAvatarImage, true);
+  badge.avatarFailed('file:///new.png');
+  assert.equal(badge.avatarUrl, failed);
+  badge.ship = { masterId: 2 };
+  badge.onShipChanged();
+  assert.equal(subscriptions[0].stopped, true);
+  subscriptions[0].callback('file:///old.png');
+  assert.equal(badge.avatarUrl, avatarPolicy.getShipAvatarPath(2));
+  badge.showAvatar = false;
+  badge.onAvatarSettingChanged();
+  assert.equal(subscriptions[1].stopped, true);
+  assert.equal(badge.shouldShowAvatarImage, false);
+  badge.showAvatar = true;
+  badge.onAvatarSettingChanged();
+  assert.equal(subscriptions[2].id, 2);
+  badge.aboutToDisappear();
+  assert.equal(subscriptions[2].stopped, true);
+});
+
 // Optional local interoperability check, using the exact payload from the sibling publisher.
 if (process.env.KH_RESOURCE_REPO) {
+  test('loopback HTTPS loads one visible private image and offline restart reuses it', async t => {
+    const root = path.resolve(process.env.KH_RESOURCE_REPO);
+    const { loopback } = await import(require('node:url').pathToFileURL(path.join(root, 'scripts/loopback.mjs')).href);
+    const { state, ui, openApp } = harness(t);
+    const avatars = JSON.parse(fs.readFileSync(path.join(root, 'data/avatars/index.json')));
+    const image = avatars.images[0];
+    // Isolate this fixture from any public channel and use an ID with no packaged image.
+    image.ids.push(999998, 999999);
+    const release = avatarRelease(2, avatars);
+    const site = fs.mkdtempSync(path.join(os.tmpdir(), 'kh-avatar-https-'));
+    t.after(() => fs.rmSync(site, { recursive: true, force: true }));
+    const objects = path.join(site, 'objects/sha256');
+    fs.mkdirSync(objects, { recursive: true });
+    fs.mkdirSync(path.join(site, 'channels/beta/v1'), { recursive: true });
+    fs.writeFileSync(path.join(site, 'channels/beta/v1/manifest.json'), release.envelope);
+    fs.writeFileSync(path.join(objects, release.hash), release.bytes);
+    fs.writeFileSync(path.join(objects, release.avatarHash), release.avatarIndex);
+    fs.copyFileSync(path.join(root, 'data/avatars/objects', image.sha256 + '.png'), path.join(objects, image.sha256));
+    const local = await loopback(site);
+    t.after(() => { if (local.server.listening) local.server.close(); });
+    state.loopback = local;
+    await ui.checkReferenceNow();
+    assert.equal(ui.referenceFailed(), false);
+    assert.equal(state.requests.length, 3);
+    const shown = [];
+    const stops = [999998, 999999].map(id => ui.watchAvatar(id, url => shown.push(url)));
+    await waitForAvatar(() => shown.length === 2);
+    assert.equal(shown[0], shown[1]);
+    assert.equal(state.requests.length, 4);
+    assert.equal(state.requests.at(-1), base + 'objects/sha256/' + image.sha256);
+    const bytes = fs.readFileSync(require('node:url').fileURLToPath(shown[0]));
+    assert.equal(sha(bytes), image.sha256);
+    stops.forEach(stop => stop());
+    await new Promise(resolve => local.server.close(resolve));
+    state.loopback = null;
+    const offline = openApp();
+    await automaticCheck(offline);
+    offline.watchAvatar(999999, url => shown.push(url));
+    await waitForAvatar(() => shown.length === 3);
+    assert.equal(shown[2], shown[0]);
+    assert.equal(state.requests.length, 4);
+  });
+
   test('private avatar objects verify on the client and the initial index matches every bundled ID', async t => {
     const root = path.resolve(process.env.KH_RESOURCE_REPO, 'data/avatars');
     const index = avatarRules.validateAvatarIndex(JSON.parse(fs.readFileSync(path.join(root, 'index.json'))));

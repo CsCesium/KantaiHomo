@@ -16,8 +16,7 @@ const MAX_EXPEDITIONS = 512 * 1024;
 const LIMITS: Record<string, number> = {
   equipment: MAX_EQUIPMENT, expeditions: MAX_EXPEDITIONS, routes: 1024 * 1024, avatars: MAX_AVATAR_INDEX,
 };
-export type GroupName = 'remodel' | 'quests' | 'equipment' | 'expeditions' | 'routes';
-export type ResourceName = GroupName | 'avatars';
+export type GroupName = 'remodel' | 'quests' | 'equipment' | 'expeditions' | 'routes' | 'avatars';
 const OBJECT_NAMES: Record<string, string> = {
   remodel: 'improvement', quests: 'tables', equipment: 'classification', expeditions: 'requirements', routes: 'atlas',
   avatars: 'index',
@@ -97,7 +96,7 @@ export async function readChannel(envelope: string): Promise<Channel> {
   };
 }
 
-export function selectGroup(channel: Channel, versionCode: number, name: ResourceName): Manifest {
+export function selectGroup(channel: Channel, versionCode: number, name: GroupName): Manifest {
   const group = channel.groups[name];
   if (!group) throw new Error('Missing ' + name + ' group');
   const sourceDate = name === 'remodel' ? group.sourceDate : group.sourceVersion;
@@ -116,7 +115,7 @@ export function selectGroup(channel: Channel, versionCode: number, name: Resourc
   };
 }
 
-export async function authenticate(envelope: string, versionCode: number, name: ResourceName = 'remodel'): Promise<Manifest> {
+export async function authenticate(envelope: string, versionCode: number, name: GroupName = 'remodel'): Promise<Manifest> {
   return selectGroup(await readChannel(envelope), versionCode, name);
 }
 

@@ -10,13 +10,18 @@ import { installEquipmentClassification } from '../panel/equipmentClassification
 import { ExpeditionTable, validateExpeditions } from '../expedition/expeditionRules';
 import type { RouteAtlas } from '../routePrediction/model';
 import { GroupName, parseRouteAtlas } from './manifest';
-import { EquipmentStore, ExpeditionStore, QuestStore, refreshAll, RemodelStore, RouteStore, Snapshot, StoreStatus } from './store';
+import { AvatarCache, AvatarUsage } from './avatarCache';
+import { AvatarIndexStore, EquipmentStore, ExpeditionStore, QuestStore, refreshAll, RemodelStore, RouteStore,
+  Snapshot, StoreStatus } from './store';
 
 let store: RemodelStore | null = null;
 let questStore: QuestStore;
 let equipmentStore: EquipmentStore;
 let expeditionStore: ExpeditionStore;
 let routeStore: RouteStore;
+let avatarStore: AvatarIndexStore;
+let avatarCache: AvatarCache;
+let avatarDigest = '';
 let routeFallback: Promise<RouteAtlas> | null = null;
 let expeditionSession: Promise<Snapshot<ExpeditionTable> | null>;
 let expeditionFallback: Promise<ExpeditionTable> | null = null;
@@ -36,6 +41,8 @@ export interface ReferenceStatus {
   equipment: SessionStatus;
   expeditions: SessionStatus;
   routes: SessionStatus;
+  avatars: SessionStatus;
+  avatarUsage: AvatarUsage | null;
   revision: number;
   source: string;
   count: number;
@@ -65,12 +72,55 @@ function manager(): RemodelStore {
     equipmentStore = new EquipmentStore(getAppContext().filesDir, info.versionCode);
     expeditionStore = new ExpeditionStore(getAppContext().filesDir, info.versionCode);
     routeStore = new RouteStore(getAppContext().filesDir, info.versionCode);
+    avatarStore = new AvatarIndexStore(getAppContext().filesDir, info.versionCode);
+    avatarCache = new AvatarCache(getAppContext().filesDir, readBundledAvatar);
+    void syncAvatars().catch(() => {});
     // Pin the disk snapshot before any download, even if the first quest API arrives much later.
     session = questStore.snapshot();
     equipmentSession = equipmentStore.snapshot();
     expeditionSession = expeditionStore.snapshot();
   }
   return store;
+}
+
+async function readBundledAvatar(id: number): Promise<Uint8Array> {
+  try {
+    return await getAppContext().resourceManager.getRawFileContent('ship/avatar/' + id + '.png');
+  } catch (_) {
+    throw new Error('Bundled avatar unavailable');
+  }
+}
+
+async function syncAvatars(): Promise<void> {
+  const active = await avatarStore.snapshot();
+  const next = active?.manifest.object.sha256 ?? '';
+  avatarCache.setExpiry(active?.manifest.expiresAt ?? 0);
+  if (next !== avatarDigest) {
+    avatarDigest = next;
+    avatarCache.install(active?.data ?? null);
+  }
+}
+
+export function watchAvatar(id: number, listener: (url: string) => void): () => void {
+  try {
+    manager();
+    return avatarCache.watch(id, listener);
+  } catch (_) {
+    return () => {};
+  }
+}
+
+async function refreshSources(data: RemodelStore, force: boolean): Promise<void> {
+  const automatic = await kvGetBool(AUTO_UPDATE, true);
+  avatarCache.allowDownloads(automatic);
+  if (!automatic && !force) return;
+  try {
+    await refreshAll([data, questStore, equipmentStore, expeditionStore, routeStore, avatarStore], force);
+  } finally {
+    // A failure in a different group must not hide a successfully activated index.
+    await syncAvatars();
+    if (force) avatarCache.retry();
+  }
 }
 
 export function observeReferenceData(listener: () => void): () => void {
@@ -109,7 +159,7 @@ export function checkReferenceData(): void {
   try {
     const data = manager();
     void perform('正在检查更新…', '部分资料检查失败，已保留对应的本地版本。', async () => {
-      if (await kvGetBool(AUTO_UPDATE, true)) await refreshAll([data, questStore, equipmentStore, expeditionStore, routeStore]);
+      await refreshSources(data, false);
       return '';
     });
   } catch (_) {
@@ -274,6 +324,23 @@ async function routeStatus(): Promise<SessionStatus> {
   };
 }
 
+async function avatarStatus(): Promise<SessionStatus> {
+  const active = await avatarStore.snapshot();
+  return {
+    source: sessionSource(active), count: active?.data.images.reduce((sum, img) => sum + img.ids.length, 0) ?? 0,
+    version: active ? String(active.data.version) : '', next: '', revision: active?.manifest.revision ?? 0,
+    meta: await avatarStore.status(),
+  };
+}
+
+export function clearAvatarCache(): Promise<void> {
+  return perform('正在清理头像…', '清理头像缓存失败，请稍后重试。', async () => {
+    manager();
+    await avatarCache.clear();
+    return '已清理下载的头像，保留随包头像和资料索引。';
+  });
+}
+
 export async function referenceStatus(): Promise<ReferenceStatus> {
   const data = manager();
   const automatic = await kvGetBool(AUTO_UPDATE, true);
@@ -284,12 +351,14 @@ export async function referenceStatus(): Promise<ReferenceStatus> {
     count: view.data.count, date: view.data.fetchedAt, expiresAt: local?.manifest.expiresAt ?? 0,
     meta: await data.status(), quests: await questStatus(), equipment: await equipmentStatus(),
     expeditions: await expeditionStatus(), routes: await routeStatus(),
+    avatars: await avatarStatus(), avatarUsage: await avatarCache.usage().catch(() => null),
   };
 }
 
 export function setReferenceAutoUpdate(enabled: boolean): Promise<void> {
   return perform('正在保存…', '未能保存自动更新设置，请重试。', async () => {
     await kvSet(AUTO_UPDATE, enabled);
+    if (store) avatarCache.allowDownloads(enabled);
     return enabled ? '已开启自动更新。' : '自动更新已关闭，仍可手动检查。';
   });
 }
@@ -299,7 +368,8 @@ export function checkReferenceNow(): Promise<void> {
     const data = manager();
     const before = await data.snapshot();
     const oldRoutes = await routeStore.snapshot();
-    await refreshAll([data, questStore, equipmentStore, expeditionStore, routeStore], true);
+    const oldAvatarDigest = avatarDigest;
+    await refreshSources(data, true);
     const after = await data.snapshot();
     const skipped = (await data.status()).skippedRevision;
     const pending: string[] = [];
@@ -309,8 +379,9 @@ export function checkReferenceNow(): Promise<void> {
     const newRoutes = await routeStore.snapshot();
     const routeMessage = newRoutes?.manifest.object.sha256 !== oldRoutes?.manifest.object.sha256 ?
       '航线资料已更新，重新打开航线页生效。' : '';
-    if (pending.length) return routeMessage + pending.join('、') + '将在完全退出应用后重新启动时切换。';
-    if (routeMessage) return routeMessage;
+    const updated = routeMessage + (avatarDigest !== oldAvatarDigest ? '头像索引已更新。' : '');
+    if (pending.length) return updated + pending.join('、') + '将在完全退出应用后重新启动时切换。';
+    if (updated) return updated;
     if (skipped) return '已跳过 r' + skipped + '，没有更新的版本。';
     if (before?.manifest.revision === after?.manifest.revision) return '已是最新版本。';
     return '已更新至 Beta r' + after?.manifest.revision + '，重新打开改修页生效。';
@@ -319,6 +390,11 @@ export function checkReferenceNow(): Promise<void> {
 
 export function rollbackReference(from: number, to: number, group: GroupName = 'remodel'): Promise<void> {
   return perform('正在切换资料…', '回退失败，已保留当前资料。', async () => {
+    if (group === 'avatars') {
+      await avatarStore.rollback(from, to);
+      await syncAvatars();
+      return '已切换头像来源。';
+    }
     if (group === 'routes') {
       if (!to) await bundledRoutes();
       await routeStore.rollback(from, to);
@@ -347,6 +423,11 @@ export function rollbackReference(from: number, to: number, group: GroupName = '
 
 export function resumeReference(revision: number, group: GroupName = 'remodel'): Promise<void> {
   return perform('正在验证资料…', '无法恢复此版本，请重新检查更新。', async () => {
+    if (group === 'avatars') {
+      await avatarStore.resume(revision);
+      await syncAvatars();
+      return '已恢复头像索引。';
+    }
     if (group === 'routes') {
       await routeStore.resume(revision);
       return '已恢复航线资料，重新打开航线页生效。';

@@ -1,6 +1,7 @@
 import { ShipSpecialEquip, ShipState } from '../../../../features/state/type';
 import { isShipEscaped } from '../../../../features/state';
 import { getShipAvatarPath } from '../../../../features/game/shipAvatar';
+import { watchAvatar } from '../../../../features/referenceData';
 import { equipLabel, hpColor as panelHpColor, PanelColors } from '../../../../features/panel/panelConfig';
 import { SlotItemIconId } from '../../../../domain/models/struct/slotitem';
 
@@ -57,6 +58,10 @@ export default struct ShipStatusBadge {
   @Param showAvatar: boolean = true;
   @Param showResupplyAlert: boolean = true;
   @Local private failedAvatarUrl: string = '';
+  @Local private verifiedAvatarUrl: string = '';
+  private avatarVisible: boolean = false;
+  private watchedId: number = 0;
+  private stopWatching: (() => void) | null = null;
 
   // Canvas 渲染上下文，在整个组件生命周期内复用
   private context: CanvasRenderingContext2D =
@@ -66,6 +71,44 @@ export default struct ShipStatusBadge {
   @Monitor('ship')
   onShipChanged(): void {
     this.drawRing();
+    this.updateAvatar();
+  }
+
+  @Monitor('showAvatar')
+  onAvatarSettingChanged(): void {
+    this.updateAvatar();
+  }
+
+  aboutToDisappear(): void {
+    this.onAvatarVisibility(false);
+  }
+
+  private onAvatarVisibility(visible: boolean): void {
+    this.avatarVisible = visible;
+    this.updateAvatar();
+  }
+
+  private avatarFailed(url: string): void {
+    if (url !== this.avatarUrl) return;
+    if (url !== getShipAvatarPath(this.ship.masterId)) this.verifiedAvatarUrl = '';
+    else this.failedAvatarUrl = url;
+  }
+
+  private updateAvatar(): void {
+    const id = this.avatarVisible && this.showAvatar ? this.ship.masterId : 0;
+    if (this.watchedId === id) return;
+    this.stopWatching?.();
+    this.stopWatching = null;
+    this.watchedId = id;
+    this.verifiedAvatarUrl = '';
+    this.failedAvatarUrl = '';
+    if (id) {
+      this.stopWatching = watchAvatar(id, (url: string) => {
+        if (this.watchedId !== id) return;
+        this.failedAvatarUrl = '';
+        this.verifiedAvatarUrl = url;
+      });
+    }
   }
 
   // ── 派生尺寸（@Computed 缓存避免 build 内声明变量） ──
@@ -116,7 +159,7 @@ export default struct ShipStatusBadge {
 
   @Computed
   get avatarUrl(): string {
-    return getShipAvatarPath(this.ship.masterId);
+    return this.verifiedAvatarUrl || getShipAvatarPath(this.ship.masterId);
   }
 
   @Computed
@@ -273,13 +316,14 @@ export default struct ShipStatusBadge {
         // 头像圆 — 图片不可用时回退到舰名文字。
         if (this.shouldShowAvatarImage) {
           Stack({ alignContent: Alignment.Center }) {
-            Image(this.avatarUrl)
-              .width(this.avatarDiam)
-              .height(this.avatarDiam)
-              .objectFit(ImageFit.Cover)
-              .onError(() => {
-                this.failedAvatarUrl = this.avatarUrl;
-              })
+            // Bind errors to the exact image request so a late failure cannot hide a newer URL.
+            ForEach([this.avatarUrl], (url: string) => {
+              Image(url)
+                .width(this.avatarDiam)
+                .height(this.avatarDiam)
+                .objectFit(ImageFit.Cover)
+                .onError(() => this.avatarFailed(url))
+            }, (url: string) => url)
           }
             .width(this.avatarDiam)
             .height(this.avatarDiam)
@@ -329,6 +373,7 @@ export default struct ShipStatusBadge {
     }
     .width(this.totalWidth)
     .height(this.totalHeight)
+    .onVisibleAreaChange([0], (visible: boolean) => this.onAvatarVisibility(visible))
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
   }

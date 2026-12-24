@@ -1,5 +1,5 @@
 import {
-  checkReferenceNow, observeReferenceData, referenceActivity, referenceFailed, referenceFeedback,
+  checkReferenceNow, clearAvatarCache, observeReferenceData, referenceActivity, referenceFailed, referenceFeedback,
   referenceStatus, ReferenceStatus, SessionStatus, resumeReference, rollbackReference, setReferenceAutoUpdate,
 } from '../../../features/referenceData';
 import type { GroupName } from '../../../features/referenceData/manifest';
@@ -55,6 +55,7 @@ export default struct ReferenceDataPanel {
   }
 
   private switchHint(group: GroupName): string {
+    if (group === 'avatars') return '侧栏会按当前索引重新加载头像。';
     if (group === 'routes') return '重新打开航线页后切换，不影响已选地图。';
     if (group === 'expeditions') return '远征条件在重启应用后切换。';
     if (group === 'equipment') return '装备分类在重启应用后切换。';
@@ -98,6 +99,7 @@ export default struct ReferenceDataPanel {
   }
 
   private sessionInfo(group: GroupName): SessionStatus {
+    if (group === 'avatars') return this.info!.avatars;
     if (group === 'routes') return this.info!.routes;
     if (group === 'expeditions') return this.info!.expeditions;
     return group === 'quests' ? this.info!.quests : this.info!.equipment;
@@ -108,7 +110,9 @@ export default struct ReferenceDataPanel {
     Row({ space: 10 }) {
       Column({ space: 4 }) {
         Text(title).fontSize(16).fontWeight(FontWeight.Medium).fontColor('#D3C3AC')
-        Text(group === 'routes' ? `${this.info!.routes.count} 张地图  ·  采样截至 ${this.info!.routes.version}` :
+        Text(group === 'avatars' ? (this.info!.avatars.version ?
+          `${this.info!.avatars.count} 个舰娘 ID  ·  索引 v${this.info!.avatars.version}` : '使用应用内置头像') :
+          group === 'routes' ? `${this.info!.routes.count} 张地图  ·  采样截至 ${this.info!.routes.version}` :
           group === 'quests' ?
           `${this.info!.quests.count} 个任务  ·  ${this.info!.quests.formations} 个编成方案` :
           group === 'expeditions' ? `${this.info!.expeditions.count} 项远征  ·  规则 v${this.info!.expeditions.version}` :
@@ -169,10 +173,23 @@ export default struct ReferenceDataPanel {
     Divider().color('#1C3348')
     this.SessionGroup('routes', '航线资料')
     Divider().color('#1C3348')
+    this.SessionGroup('avatars', '舰娘头像')
+    Row({ space: 8 }) {
+      Text(this.info!.avatarUsage ?
+        `已缓存 ${this.info!.avatarUsage!.files} 张 · ${(this.info!.avatarUsage!.bytes / 1024 / 1024).toFixed(2)} MiB` :
+        '缓存大小暂不可用')
+        .fontSize(12).fontColor('#8BA5B6').layoutWeight(1)
+      Button('清理头像缓存', { type: ButtonType.Normal })
+        .id('reference-avatars-clear')
+        .fontSize(13).height(34).fontColor('#A3BACB').backgroundColor('#132933').borderRadius(8)
+        .enabled(!this.activity && this.info!.avatarUsage?.files !== 0)
+        .onClick(() => { void clearAvatarCache(); })
+    }.width('100%')
+    Divider().color('#1C3348')
     Row({ space: 12 }) {
       Column({ space: 4 }) {
         Text('自动更新').fontSize(15).fontColor('#C1CED7')
-        Text('启动或回到前台时检查，通常间隔 6 小时')
+        Text(this.automatic ? '通常间隔 6 小时检查，侧栏头像按需下载' : '可手动检查资料，头像仅读取本地文件')
           .fontSize(12).fontColor('#809AAE')
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       Toggle({ type: ToggleType.Switch, isOn: this.automatic })
