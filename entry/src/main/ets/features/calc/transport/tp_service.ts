@@ -1,4 +1,5 @@
 // ==================== Ship Data Retrieval ====================
+import { transportPointsReady } from './transportIndex';
 import {
   FleetTPResult,
   ShipTPResult,
@@ -86,6 +87,7 @@ export async function getFleetTP(
   deckId: number,
   retreatedShipUids: Set<number> = new Set(getEscapedShipUids()),
 ): Promise<FleetTPResult | null> {
+  if (!transportPointsReady()) return null;
   const deck = getDeck(deckId);
   if (!deck) return null;
 
@@ -226,6 +228,7 @@ export async function simulateFleetTP(
   modifications: TPSimulationInput[],
   retreatedShipUids: Set<number> = new Set(getEscapedShipUids()),
 ): Promise<FleetTPResult | null> {
+  if (!transportPointsReady()) return null;
   const deck = getDeck(deckId);
   if (!deck) return null;
 

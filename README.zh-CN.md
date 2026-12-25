@@ -47,6 +47,12 @@
 <details>
 <summary><strong>常用设置与数据说明</strong></summary>
 
+- **对空 CI**　舰队面板和单舰详情共用[舰娘限制名单](entry/src/main/resources/rawfile/data/aaci_ships.json)和[参数表](entry/src/main/resources/rawfile/data/aaci_parameters.json)。参数表涵盖 49 种 CI 的固定击坠数、倍率、基础发动率、优先级和说明。设置中可分别查看版本、回退或恢复，完全退出应用后重新启动生效。离线时使用已验证的缓存或随包资料。
+- **特殊攻击**　两个舰队面板共用[特殊攻击编成表](entry/src/main/resources/rawfile/data/special_attacks.json)，覆盖 10 种攻击的旗舰和僚舰搭配。设置中可查看版本、回退或恢复，完全退出后重启生效。离线时使用已验证的缓存或随包资料。
+- **索敌分歧**　节点索敌计算、航线推演和带路说明共用 [12 个常规海域节点的系数与门槛](entry/src/main/resources/rawfile/data/los_branches.json)。可在设置中独立查看版本、回退或恢复，完全退出后重启生效。离线时使用已验证的缓存或随包资料。
+- **运输量 TP**　两个舰队面板共用[舰种、装备与特定舰娘的分值表](entry/src/main/resources/rawfile/data/transport_points.json)。优先使用游戏返回的装备分类，分类缺失或为 0 时按装备 ID 计算。可在设置中单独回退或恢复，完全退出后重启生效。
+- **先制反潜**　两个舰队面板共用[先制反潜名单](entry/src/main/resources/rawfile/data/opening_asw.json)。设置中可查看当前名单来源、版本和待生效版本。更新、回退或恢复后，完全退出应用再打开即可切换。离线时可用本地缓存或随包名单。
+- **装备显示分组**　在设置中查看分组版本和来源。更新、回退或恢复后，重新打开装备情报或改修情报即可切换。离线时使用已验证缓存或[随包表](entry/src/main/resources/rawfile/data/equipment_groups.json)。新分组暂缺本地图标时显示文字。装备属性判断由独立的装备分类规则处理。
 - **页面操作**　默认屏蔽 F5、Ctrl+R 和鼠标前进、后退侧键。可用工具栏刷新，或在「设置 → 界面 → 屏蔽网页快捷键」关闭。部分网页设置需重新进入游戏生效。
 - **登录与缓存**　支持 DMM 登录自动填充、会话保持、自定义主页和 User Agent。游戏入口临时连接失败时会在 2、5、10 秒后依次重试，可手动停止。支持图片缓存，也可开启音频缓存。
 - **任务与记录**　任务计数按账号保存在本机，`≈` 表示估算值。🆗 表示已满足对应的本地编成或装备检查，完成状态以游戏为准。出击收支需要出发和返港时的库存快照。

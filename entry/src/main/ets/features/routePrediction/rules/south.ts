@@ -1,6 +1,6 @@
 import { ShipType } from '../../../domain/models/enums/ship_type';
 import { RouteFleet } from '../fleet';
-import { Decision, first, go, scout, split, unknown } from '../decision';
+import { Decision, branchScore, scoutBranch, first, go, scout, split, unknown } from '../decision';
 
 export function south(key: string, f: RouteFleet, path: string[], stage: number): Decision | undefined {
   const big = f.capital;
@@ -70,10 +70,14 @@ export function south(key: string, f: RouteFleet, path: string[], stage: number)
       return go('F', '不满足特殊编成');
     }
     case '5-2/F': {
-      if (f.adjusted[1] < 63) return go('H', '索敌 ×2 不足 63');
+      const result = branchScore(key, f);
+      if (!result) return unknown('索敌分歧资料不可用', 'H', 'I', 'O');
+      const rule = result.rule;
+      const label = '索敌 ×' + rule.coefficient;
+      if (result.score < rule.low) return go('H', label + ' 不足 ' + rule.low);
       const rest = f.battleships <= 2 && f.carriers <= 2 ? go('O', '大型舰数量达标') :
         large >= 5 ? go('I', '战舰系与正规空母系至少 5 艘') : split('I', 75, 'O', '其余编成');
-      return f.adjusted[1] >= 70 ? rest : first('H', null, rest, '索敌 ×2 在 63 至不足 70');
+      return result.score >= rule.high ? rest : first('H', null, rest, label + ' 在 ' + rule.low + ' 至不足 ' + rule.high);
     }
     case '5-2/G': return unknown('随机分歧，比例未明', 'J', 'L');
     case '5-2/L': return f.plus ? go('K', '高速+ 以上（待验证）') : scout(f.scores, 2, 60, 62, 'M', 'K');
@@ -160,12 +164,12 @@ export function south(key: string, f: RouteFleet, path: string[], stage: number)
       return go(f.CV || big >= 3 || f.DD <= 1 ? 'M' : 'O', '按大型舰与驱逐数量判断');
     case '5-5/O': {
       if (f.plus) return go('S', '高速+ 以上');
-      const rest = scout(f.scores, 2, 63, 66, 'R', 'S');
+      const rest = scoutBranch(key, f, 'R', 'S');
       return f.SS ? first('R', 35, rest, '含潜艇') : rest;
     }
     case '5-5/P': {
       if (f.fastest || (f.plus && big <= 5)) return go('S', '高速带路条件达标');
-      let rest = scout(f.scores, 2, 73, 80, 'Q', 'S');
+      let rest = scoutBranch(key, f, 'Q', 'S');
       if (f.SS) rest = first('Q', 35, rest, '含潜艇');
       return big >= 5 ? first('Q', 35, rest, '大型舰至少 5 艘') : rest;
     }

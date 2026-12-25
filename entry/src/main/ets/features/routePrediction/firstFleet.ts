@@ -1,5 +1,6 @@
 import { getAdmiral, getDeck, getDeckShips, getGameState } from '../state';
 import { calcFleetLoSMultiCoeff, calcHQLevelPenalty, HQLevelCoefficient } from '../calc/los';
+import { REDUCED_HQ_OFFSET } from '../calc/los/branchIndex';
 import { RouteEquipment, RouteFleet, RouteShip } from './fleet';
 
 // Sortie preview always uses deck 1 before departure. An in-progress sortie's
@@ -30,6 +31,6 @@ export async function firstFleet(): Promise<RouteFleet | null> {
 
   // Community gates are listed on the HQ120 / 0.4 scale. A gate using 0.35
   // is six points higher on that scale at level 120 (e.g. 1-6 M: 36 vs 30).
-  const correction = calcHQLevelPenalty(level) - calcHQLevelPenalty(level, HQLevelCoefficient.Reduced) - 6;
+  const correction = calcHQLevelPenalty(level) - calcHQLevelPenalty(level, HQLevelCoefficient.Reduced) - REDUCED_HQ_OFFSET;
   return new RouteFleet(members, coefficients.map(c => scores.get(c) as number), correction);
 }

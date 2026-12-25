@@ -25,6 +25,9 @@ import {
 } from '../../../../../features/calc';
 import { APP_STORAGE_PANEL_SHOW_KAISYUU, APP_STORAGE_PANEL_SHOW_PROFICIENCY, APP_STORAGE_SIDEBAR_SHOW_AVATAR } from '../../../../../ability/Entry';
 import { getSortieContext } from '../../../../../domain/service/sortie';
+import type { OpeningAswIndex } from '../../../../../features/panel/openingAswIndex';
+import { aaciDataReady, loadAaciData, loadOpeningAsw, loadSpecialAttacks, loadTransportPoints,
+  specialAttacksReady } from '../../../../../features/referenceData';
 import { buildShipCapabilityTags } from '../../../../../features/panel/shipCapabilityTags';
 import { detectSpecialAttackBadges } from '../../../../../features/panel/specialAttackBadge';
 import { resourceIconPath } from '../../../../../features/resources/resourceMeta';
@@ -113,7 +116,8 @@ function shipStateToItem(
   slotItemAsw: Map<number, number>,
   slotItemNames: Map<number, string>,
   shipMasterStype: Map<number, number>,
-  shipMasterCtype: Map<number, number>
+  shipMasterCtype: Map<number, number>,
+  openingAsw: OpeningAswIndex | null
 ): ShipItem {
   const activeSlots = s.slots.slice(0, s.slotCount);
   const activeOnslot = s.onslot.slice(0, s.slotCount);
@@ -163,7 +167,7 @@ function shipStateToItem(
       slotItemAa,
       slotItemAsw,
       slotItemNames,
-    }),
+    }, openingAsw),
     hp: s.hpNow,
     hpMax: s.hpMax,
     s1: s.cond,
@@ -268,10 +272,29 @@ export default struct BottomPanel {
 
   private unsubscribe: (() => void) | null = null;
   private calcStatsSeq: number = 0;
+  private openingAsw: OpeningAswIndex | null = null;
 
   aboutToAppear(): void {
     this.refreshSettings();
     this.loadState(true);
+    if (!aaciDataReady()) {
+      void loadAaciData().then(ready => {
+        if (ready && this.unsubscribe) this.refreshShips();
+      });
+    }
+    if (!specialAttacksReady()) {
+      void loadSpecialAttacks().then(ready => {
+        if (ready && this.unsubscribe) this.refreshShips();
+      });
+    }
+    if (!this.openingAsw) {
+      void loadOpeningAsw().then(rules => {
+        if (rules && this.unsubscribe && !this.openingAsw) {
+          this.openingAsw = rules;
+          this.refreshShips();
+        }
+      });
+    }
     this.unsubscribe = subscribeGameState((changeType, _state) => {
       if (changeType === 'all' || changeType === 'ships' ||
           changeType === 'decks' || changeType === 'materials' ||
@@ -344,7 +367,8 @@ export default struct BottomPanel {
         st.slotItemAsw,
         st.slotItemNames,
         st.shipMasterStype,
-        st.shipMasterCtype
+        st.shipMasterCtype,
+        this.openingAsw
       ));
       this.specialAttacks = detectSpecialAttackBadges(rawShips, this.activeFleet);
       this.fleetSpeed = rawShips.length > 0
@@ -417,6 +441,7 @@ export default struct BottomPanel {
 
   private async calcFleetTpValues(deckId: number): Promise<FleetTpCalcValues> {
     try {
+      if (!await loadTransportPoints()) return { s: 0, a: 0 };
       const tpResult = await getFleetTP(deckId);
       return {
         s: tpResult?.baseTP ?? 0,

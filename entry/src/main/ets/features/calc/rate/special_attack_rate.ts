@@ -28,33 +28,10 @@ import {
   isSubmarineType,
 } from '../../../domain/models';
 
-// ==================== Special Attack Types ====================
-
-/**
- * Special attack type
- */
-export enum SpecialAttackType {
-  /** ネルソンタッチ - Nelson Touch */
-  NelsonTouch = 'nelson_touch',
-  /** 長門タッチ - Nagato Touch */
-  NagatoTouch = 'nagato_touch',
-  /** 陸奥タッチ - Mutsu Touch */
-  MutsuTouch = 'mutsu_touch',
-  /** コロラドタッチ - Colorado Touch */
-  ColoradoTouch = 'colorado_touch',
-  /** リシュリュータッチ - Richelieu Touch */
-  RichelieuTouch = 'richelieu_touch',
-  /** ウォースパイトタッチ - Warspite Touch */
-  WarspiteTouch = 'warspite_touch',
-  /** 大和タッチ(2隻) - Yamato Touch (2 ships) */
-  YamatoTouch2 = 'yamato_touch_2',
-  /** 大和タッチ(3隻) - Yamato Touch (3 ships) */
-  YamatoTouch3 = 'yamato_touch_3',
-  /** 僚艦夜戦突撃 - Kongou Night Attack */
-  KongouNightAttack = 'kongou_night_attack',
-  /** 潜水艦隊攻撃 - Submarine Fleet Attack */
-  SubmarineFleetAttack = 'submarine_fleet_attack',
-}
+import { SpecialAttackType } from './specialAttackRules';
+import { specialAttackIndex, specialAttacksReady } from './specialAttackIndex';
+export { SpecialAttackType, getAttackPositions } from './specialAttackRules';
+export { SPECIAL_ATTACK_FLAGSHIP_IDS, SPECIAL_ATTACK_PARTNER_SPECS } from './specialAttackIndex';
 
 /**
  * Ship positions involved in special attack
@@ -110,31 +87,6 @@ export interface DetectFleetSpecialAttackOptions {
   isFriendFleet?: boolean;
   /** Required material for submarine fleet attack. */
   hasSubmarineSupplyMaterial?: boolean;
-}
-
-/**
- * Get attack positions for special attack type
- */
-export function getAttackPositions(type: SpecialAttackType): number[] {
-  switch (type) {
-    case SpecialAttackType.NelsonTouch:
-      return [1, 3, 5]; // 1番艦, 3番艦, 5番艦
-    case SpecialAttackType.NagatoTouch:
-    case SpecialAttackType.MutsuTouch:
-    case SpecialAttackType.RichelieuTouch:
-    case SpecialAttackType.WarspiteTouch:
-    case SpecialAttackType.YamatoTouch2:
-      return [1, 2]; // 1番艦, 2番艦
-    case SpecialAttackType.ColoradoTouch:
-    case SpecialAttackType.YamatoTouch3:
-      return [1, 2, 3]; // 1番艦, 2番艦, 3番艦
-    case SpecialAttackType.KongouNightAttack:
-      return [1, 2]; // Flagship + 2nd (special rules)
-    case SpecialAttackType.SubmarineFleetAttack:
-      return [1, 2, 3]; // AS flagship + submarines
-    default:
-      return [];
-  }
 }
 
 // ==================== Required Formations ====================
@@ -201,155 +153,6 @@ export function allowsSpecialAttack(
       return false;
   }
 }
-
-// ==================== Flagship Ships ====================
-
-/**
- * Ship master IDs that can activate special attacks as flagship
- */
-export const SPECIAL_ATTACK_FLAGSHIP_IDS: Record<SpecialAttackType, Set<number>> = {
-  [SpecialAttackType.NelsonTouch]: new Set([
-    571, // Nelson
-    576, // Nelson改
-    572, // Rodney
-    577, // Rodney改
-  ]),
-  [SpecialAttackType.NagatoTouch]: new Set([
-    541, // 長門改二
-  ]),
-  [SpecialAttackType.MutsuTouch]: new Set([
-    573, // 陸奥改二
-  ]),
-  [SpecialAttackType.ColoradoTouch]: new Set([
-    601, // Colorado
-    1496, // Colorado改
-    913, // Maryland
-    918, // Maryland改
-  ]),
-  [SpecialAttackType.RichelieuTouch]: new Set([
-    392, // Richelieu改
-    969, // Richelieu Deux
-    724, // Jean Bart改
-  ]),
-  [SpecialAttackType.WarspiteTouch]: new Set([
-    364, // Warspite改
-    733, // Valiant改
-  ]),
-  [SpecialAttackType.YamatoTouch2]: new Set([
-    911, // 大和改二
-    916, // 大和改二重
-    546, // 武蔵改二
-  ]),
-  [SpecialAttackType.YamatoTouch3]: new Set([
-    911, // 大和改二
-    916, // 大和改二重
-  ]),
-  [SpecialAttackType.KongouNightAttack]: new Set([
-    591, // 金剛改二丙
-    592, // 比叡改二丙
-    593, // 榛名改二乙
-    954, // 榛名改二丙
-    694, // 霧島改二丙
-  ]),
-  [SpecialAttackType.SubmarineFleetAttack]: new Set([
-    184, // 大鯨
-    634, // 迅鯨
-    635, // 長鯨
-    639, // 迅鯨改
-    640, // 長鯨改
-    944, // 平安丸
-    949, // 平安丸改
-  ]),
-};
-
-const YAMATO_KAI2_IDS: Set<number> = new Set([911, 916]);
-const MUSASHI_KAI2_IDS: Set<number> = new Set([546]);
-const YAMATO_TWO_SHIP_PARTNER_IDS: Set<number> = new Set([
-  546, // 武蔵改二
-  360, // Iowa改
-  392, // Richelieu改
-  969, // Richelieu Deux
-  178, // Bismarck drei
-  724, // Jean Bart改
-]);
-const RICHELIEU_CLASS_TOUCH_IDS: Set<number> = new Set([392, 969, 724]);
-const WARSPITE_CLASS_TOUCH_IDS: Set<number> = new Set([364, 733]);
-const KONGOU_CLASS_KAI2_IDS: Set<number> = new Set([
-  591, // 金剛改二丙
-  592, // 比叡改二丙
-  593, // 榛名改二乙
-  954, // 榛名改二丙
-  694, // 霧島改二丙
-]);
-const KONGOU_KAI2C_EXTRA_PARTNER_IDS: Set<number> = new Set([
-  439, // Warspite
-  364, // Warspite改
-  927, // Valiant
-  733, // Valiant改
-  151, // 榛名改二
-]);
-const HIEI_KAI2C_EXTRA_PARTNER_IDS: Set<number> = new Set([
-  152, // 霧島改二
-]);
-const KIRISHIMA_KAI2C_EXTRA_PARTNER_IDS: Set<number> = new Set([
-  697, // South Dakota改
-]);
-const SUBMARINE_TENDER_MASTER_IDS: Set<number> = new Set([184, 634, 635, 639, 640, 944, 949]);
-const KNOWN_BATTLESHIP_MASTER_IDS: Set<number> = new Set([
-  151, 152, 178, 360, 364, 392, 439, 492, 541, 546, 571, 572, 573, 576,
-  577, 591, 592, 593, 601, 602, 694, 697, 724, 733, 911, 913, 916, 918,
-  927, 935, 954, 969, 1496,
-]);
-
-// ==================== Partner Ship Requirements ====================
-
-interface PartnerSpec {
-  /** 0-based fleet index of the required partner ship */
-  fleetIndex: number;
-  /** Allowed master IDs at this position; null = any ship is acceptable */
-  validMasterIds: Set<number> | null;
-}
-
-/**
- * Required partner ships for each special attack type.
- * Keyed by fleet index (0-based).  Empty array = no partner restriction.
- */
-export const SPECIAL_ATTACK_PARTNER_SPECS: Record<SpecialAttackType, PartnerSpec[]> = {
-  [SpecialAttackType.NelsonTouch]: [
-    { fleetIndex: 2, validMasterIds: null }, // position 3: any ship
-    { fleetIndex: 4, validMasterIds: null }, // position 5: any ship
-  ],
-  [SpecialAttackType.NagatoTouch]: [
-    { fleetIndex: 1, validMasterIds: null }, // battleship / aviation battleship
-  ],
-  [SpecialAttackType.MutsuTouch]: [
-    { fleetIndex: 1, validMasterIds: null }, // battleship / aviation battleship
-  ],
-  [SpecialAttackType.ColoradoTouch]: [
-    { fleetIndex: 1, validMasterIds: null }, // battleship / aviation battleship
-    { fleetIndex: 2, validMasterIds: null }, // battleship / aviation battleship
-  ],
-  [SpecialAttackType.RichelieuTouch]: [
-    { fleetIndex: 1, validMasterIds: RICHELIEU_CLASS_TOUCH_IDS },
-  ],
-  [SpecialAttackType.WarspiteTouch]: [
-    { fleetIndex: 1, validMasterIds: WARSPITE_CLASS_TOUCH_IDS },
-  ],
-  [SpecialAttackType.YamatoTouch2]: [
-    { fleetIndex: 1, validMasterIds: null },
-  ],
-  [SpecialAttackType.YamatoTouch3]: [
-    { fleetIndex: 1, validMasterIds: null },
-    { fleetIndex: 2, validMasterIds: null },
-  ],
-  [SpecialAttackType.KongouNightAttack]: [
-    { fleetIndex: 1, validMasterIds: null },
-  ],
-  [SpecialAttackType.SubmarineFleetAttack]: [
-    { fleetIndex: 1, validMasterIds: null },
-    { fleetIndex: 2, validMasterIds: null },
-  ],
-};
 
 export function specialAttackTypeFromApiCode(code: number): SpecialAttackType | null {
   switch (code) {
@@ -434,13 +237,13 @@ function isShipSurface(ship: SpecialAttackFleetShip): boolean {
 function isShipBattleship(ship: SpecialAttackFleetShip): boolean {
   const stype = getShipType(ship);
   if (stype !== null) return isBattleshipType(stype);
-  return KNOWN_BATTLESHIP_MASTER_IDS.has(ship.masterId);
+  return specialAttackIndex.battleships.has(ship.masterId);
 }
 
 function isSubmarineTender(ship: SpecialAttackFleetShip): boolean {
   const stype = getShipType(ship);
   if (stype !== null) return stype === ShipType.AS;
-  return SUBMARINE_TENDER_MASTER_IDS.has(ship.masterId);
+  return specialAttackIndex.flagships[SpecialAttackType.SubmarineFleetAttack].has(ship.masterId);
 }
 
 function hasSixSurfaceShips(ships: ReadonlyArray<SpecialAttackFleetShip>): boolean {
@@ -563,25 +366,18 @@ function hasReachedTriggerLimit(
 
 function isFlagshipCandidate(type: SpecialAttackType, flagship: SpecialAttackFleetShip): boolean {
   if (type === SpecialAttackType.SubmarineFleetAttack) return isSubmarineTender(flagship);
-  return SPECIAL_ATTACK_FLAGSHIP_IDS[type].has(flagship.masterId);
+  return specialAttackIndex.flagships[type].has(flagship.masterId);
 }
 
 function isYamatoSecondShipEligible(flagship: SpecialAttackFleetShip, partner: SpecialAttackFleetShip): boolean {
-  if (YAMATO_KAI2_IDS.has(flagship.masterId)) return YAMATO_TWO_SHIP_PARTNER_IDS.has(partner.masterId);
-  if (MUSASHI_KAI2_IDS.has(flagship.masterId)) return YAMATO_KAI2_IDS.has(partner.masterId);
-  return false;
-}
-
-function isYamatoThreeShipFlagshipEligible(flagship: SpecialAttackFleetShip): boolean {
-  return YAMATO_KAI2_IDS.has(flagship.masterId);
+  // Flagship membership was checked first. Only the two-ship variant allows Musashi to lead.
+  const yamato = specialAttackIndex.flagships[SpecialAttackType.YamatoTouch3];
+  return yamato.has(flagship.masterId) ? specialAttackIndex.yamatoPartners.has(partner.masterId) : yamato.has(partner.masterId);
 }
 
 function isKongouPartnerEligible(flagship: SpecialAttackFleetShip, partner: SpecialAttackFleetShip): boolean {
-  if (KONGOU_CLASS_KAI2_IDS.has(partner.masterId)) return true;
-  if (flagship.masterId === 591) return KONGOU_KAI2C_EXTRA_PARTNER_IDS.has(partner.masterId);
-  if (flagship.masterId === 592) return HIEI_KAI2C_EXTRA_PARTNER_IDS.has(partner.masterId);
-  if (flagship.masterId === 694) return KIRISHIMA_KAI2C_EXTRA_PARTNER_IDS.has(partner.masterId);
-  return false;
+  return specialAttackIndex.flagships[SpecialAttackType.KongouNightAttack].has(partner.masterId) ||
+    specialAttackIndex.kongouExtras.get(flagship.masterId)?.has(partner.masterId) === true;
 }
 
 function hasSubmarineFleetAttackShape(
@@ -640,7 +436,6 @@ function isSpecialAttackCompositionEligible(
       return hasSixSurfaceShips(ships)
         && ship2 !== undefined
         && ship3 !== undefined
-        && isYamatoThreeShipFlagshipEligible(flagship)
         && isYamatoSecondShipEligible(flagship, ship2)
         && isShipBattleship(ship3)
         && canPartnerJoinSpecialAttack(type, ship2)
@@ -663,15 +458,9 @@ function isSpecialAttackCompositionEligible(
         && canPartnerJoinSpecialAttack(type, ship3);
 
     case SpecialAttackType.RichelieuTouch:
-      return hasSixSurfaceShips(ships)
-        && ship2 !== undefined
-        && RICHELIEU_CLASS_TOUCH_IDS.has(ship2.masterId)
-        && canPartnerJoinSpecialAttack(type, ship2);
-
     case SpecialAttackType.WarspiteTouch:
       return hasSixSurfaceShips(ships)
         && ship2 !== undefined
-        && WARSPITE_CLASS_TOUCH_IDS.has(ship2.masterId)
         && canPartnerJoinSpecialAttack(type, ship2);
 
     case SpecialAttackType.KongouNightAttack:
@@ -700,6 +489,10 @@ function canUseSpecialAttackType(
   if (!isFleetRoleAllowed(type, options)) return false;
   if (isDisallowedByBattleContext(type, options)) return false;
   if (!isFormationAllowed(type, options)) return false;
+  for (const spec of specialAttackIndex.partners[type]) {
+    const partner = ships[spec.fleetIndex];
+    if (!partner || (spec.validMasterIds && !spec.validMasterIds.has(partner.masterId))) return false;
+  }
   return isSpecialAttackCompositionEligible(type, ships, options);
 }
 
@@ -712,7 +505,7 @@ export function detectFleetSpecialAttacks(
   options?: DetectFleetSpecialAttackOptions,
 ): SpecialAttackType[] {
   const attacks: SpecialAttackType[] = [];
-  if (ships.length === 0) return attacks;
+  if (!specialAttacksReady() || ships.length === 0) return attacks;
   const flagship = ships[0];
 
   for (const type of ALL_SPECIAL_ATTACK_TYPES) {

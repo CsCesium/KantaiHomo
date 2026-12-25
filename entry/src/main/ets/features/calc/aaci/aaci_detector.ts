@@ -1,23 +1,6 @@
-import {
-  isSubmarine,
-  isAkizukiClass,
-  isMayaK2,
-  isAtlanta,
-  isFletcherClass,
-  isYamatoK2,
-  isHarunaK2B,
-  isIseClassK2,
-  isMusashiK2,
-  isIsuzuK2,
-  isKasumiK2B,
-  isSatsukiOrFumizukiK2,
-  isKinuK2,
-  isYuraK2,
-  isBritish,
-  isBattleship
-} from ".";
 import { SlotItemMaster } from "../../../domain/models";
-import { AaciTypeId, AaciTypeInfo, getAaciInfo } from "./aaci_types";
+import { aaciShipsReady, inAaciGroup } from "./shipIndex";
+import { AaciShipRestriction, AaciTypeId, AaciTypeInfo, aaciParametersReady, getAaciInfo } from "./aaci_types";
 import {
   countEquipment,
   isHighAngleGun,
@@ -48,16 +31,7 @@ import {
   isC3HMainGun,
   is25mmAAGunZoubi
 } from "./equip_helper";
-import {
-  isChoukaiOrMayaK2,
-  isFubukiAaciGroup,
-  isFubukiKai3,
-  isFubukiKai3Go,
-  isIsokazeOrHamakazeB,
-  isShiratsuyuC3HAaciGroup,
-  isTenryuK2,
-  isUitOrI504
-} from "./ship_helper";
+import { isSubmarine, matchesShipRestriction } from "./ship_helper";
 
 // ==================== Type Detect ====================
 export interface DetectedAaci {
@@ -96,7 +70,7 @@ function checkAkizukiAaciConditions(
   const hasAa4Radar = hasEquipment(equips, m => isAirRadarAtLeast(m, 4));
 
   // 48種: 10cm連装高角砲改+高射装置改×2 + 対空電探(素対空4以上)
-  if ([330, 346, 357, 537, 538, 963, 968, 1046].includes(shipMasterId) &&
+  if (inAaciGroup('AKIZUKI_48', shipMasterId) &&
       akizukiGunKaiDirectorCount >= 2 && hasAa4Radar) {
     result.push(AaciTypeId.AKIZUKI_48);
   }
@@ -700,128 +674,129 @@ export function detectAacis(
   ctype: number,
   equips: SlotItemMaster[]
 ): DetectedAaci[] {
+  if (!aaciShipsReady() || !aaciParametersReady()) return [];
+  const matches = (restriction: AaciShipRestriction): boolean =>
+    matchesShipRestriction(restriction, shipMasterId, stype, ctype);
   const detected: AaciTypeId[] = [];
 
   // 潜水艦は対空カットイン不可
-  if (isSubmarine(stype) && !isUitOrI504(shipMasterId)) {
+  if (isSubmarine(stype) && !matches(AaciShipRestriction.UIT_I504)) {
     return [];
   }
 
   // 艦娘固有チェック
-  if (isAkizukiClass(shipMasterId, ctype)) {
+  if (matches(AaciShipRestriction.AKIZUKI_CLASS)) {
     detected.push(...checkAkizukiAaciConditions(equips, shipMasterId));
     detected.push(...checkFubukiGroupAaciConditions(equips).filter(id =>
       id === AaciTypeId.FUBUKI_50 || id === AaciTypeId.FUBUKI_52));
   }
 
-  if (isMayaK2(shipMasterId) || shipMasterId === 1031 || shipMasterId === 1071) {
+  if (matches(AaciShipRestriction.MAYA_HIRYU_KITAKAMI)) {
     detected.push(...checkMayaK2AaciConditions(equips).filter(id =>
-      shipMasterId !== 1071 || id === AaciTypeId.MAYA_10));
+      matches(AaciShipRestriction.MAYA_HIRYU) || id === AaciTypeId.MAYA_10));
   }
 
-  if (isAtlanta(shipMasterId, ctype)) {
+  if (matches(AaciShipRestriction.ATLANTA)) {
     detected.push(...checkAtlantaAaciConditions(equips));
   }
 
-  if (isFletcherClass(shipMasterId, ctype)) {
+  if (matches(AaciShipRestriction.FLETCHER_CLASS)) {
     detected.push(...checkFletcherAaciConditions(equips));
   }
 
-  if (isFubukiKai3Go(shipMasterId)) {
+  if (inAaciGroup('FUBUKI_KAI3_GO', shipMasterId)) {
     detected.push(...checkFubukiKai3GoSharedAaciConditions(equips));
   }
 
-  if (isFubukiAaciGroup(shipMasterId)) {
+  if (matches(AaciShipRestriction.FUBUKI_AACI_GROUP)) {
     detected.push(...checkFubukiGroupAaciConditions(equips));
-  }
-
-  if (shipMasterId === 1071) {
+  } else if (matches(AaciShipRestriction.FUBUKI_KITAKAMI)) {
     detected.push(...checkFubukiGroupAaciConditions(equips).filter(id => id === AaciTypeId.FUBUKI_49));
   }
 
-  if ((shipMasterId === 1031 || shipMasterId === 1071) &&
+  if (matches(AaciShipRestriction.HIRYU_KITAKAMI) &&
       hasEquipment(equips, m => isHighAngleGun(m) && m.stats.aa >= 9) &&
       hasEquipment(equips, m => isAirRadarAtLeast(m, 4))) {
     detected.push(AaciTypeId.HIRYU_KITAKAMI_53);
   }
 
-  if ((shipMasterId === 321 || shipMasterId === 1031) &&
+  if (matches(AaciShipRestriction.OOYODO_HIRYU) &&
       hasEquipment(equips, m => m.id === 275) &&
       hasEquipment(equips, isRocketLauncherK2) && hasEquipment(equips, isAirRadar)) {
     detected.push(AaciTypeId.OOYODO_HIRYU_27);
   }
 
-  if ((shipMasterId === 141 || shipMasterId === 1035 || shipMasterId === 961) &&
+  if (matches(AaciShipRestriction.ISUZU_FUBUKI_SHIGURE) &&
       hasEquipment(equips, isHighAngleGun) && hasEquipment(equips, isAAGun)) {
     detected.push(AaciTypeId.ISUZU_15);
   }
 
-  if (shipMasterId === 622 || shipMasterId === 1035 || shipMasterId === 961) {
+  if (matches(AaciShipRestriction.KASUMI_SHARED) && !matches(AaciShipRestriction.KASUMI_K2B)) {
     detected.push(...checkKasumiK2BAaciConditions(equips).filter(id => id === AaciTypeId.KASUMI_16));
   }
 
-  if (isShiratsuyuC3HAaciGroup(shipMasterId)) {
+  if (matches(AaciShipRestriction.SHIRATSUYU_C3H_GROUP)) {
     detected.push(...checkShiratsuyuC3HAaciConditions(equips));
   }
 
-  if (isYamatoK2(shipMasterId)) {
+  if (matches(AaciShipRestriction.YAMATO_K2)) {
     detected.push(...checkYamatoK2AaciConditions(equips));
   }
 
-  if (isHarunaK2B(shipMasterId)) {
+  if (matches(AaciShipRestriction.HARUNA_K2B)) {
     detected.push(...checkHarunaK2BAaciConditions(equips));
   }
 
-  if (isIseClassK2(shipMasterId)) {
+  if (matches(AaciShipRestriction.ISE_CLASS_K2)) {
     detected.push(...checkIseK2AaciConditions(equips));
   }
 
-  if (isMusashiK2(shipMasterId)) {
+  if (matches(AaciShipRestriction.MUSASHI_K2)) {
     detected.push(...checkMusashiK2AaciConditions(equips));
   }
 
-  if (isIsuzuK2(shipMasterId) || shipMasterId === 1071) {
+  if (matches(AaciShipRestriction.ISUZU_K2)) {
     detected.push(...checkIsuzuK2AaciConditions(equips));
   }
 
-  if (isKasumiK2B(shipMasterId)) {
+  if (matches(AaciShipRestriction.KASUMI_K2B)) {
     detected.push(...checkKasumiK2BAaciConditions(equips));
   }
 
-  if (isSatsukiOrFumizukiK2(shipMasterId)) {
+  if (matches(AaciShipRestriction.SATSUKI_FUMIZUKI_K2)) {
     detected.push(...checkSatsukiFumizukiK2AaciConditions(equips));
   }
 
-  if (isKinuK2(shipMasterId)) {
+  if (matches(AaciShipRestriction.KINU_K2)) {
     detected.push(...checkKinuK2AaciConditions(equips));
   }
 
-  if (isChoukaiOrMayaK2(shipMasterId)) {
+  if (matches(AaciShipRestriction.CHOUKAI_MAYA_K2)) {
     detected.push(...checkChoukaiMayaK2AaciConditions(equips));
   }
 
-  if (isYuraK2(shipMasterId) || isFubukiKai3(shipMasterId) || shipMasterId === 1071) {
+  if (matches(AaciShipRestriction.YURA_FUBUKI_KAI3)) {
     detected.push(...checkYuraFubukiKai3AaciConditions(equips));
   }
 
-  if (isIsokazeOrHamakazeB(shipMasterId)) {
+  if (matches(AaciShipRestriction.ISOKAZE_HAMAKAZE_B)) {
     detected.push(...checkIsokazeHamazakeBaciConditions(equips));
   }
 
-  if ([477,478,1035,961].includes(shipMasterId)) {
+  if (matches(AaciShipRestriction.TENRYU_K2)) {
     detected.push(...checkTenryuK2AaciConditions(equips));
   }
 
-  if (isUitOrI504(shipMasterId)) {
+  if (matches(AaciShipRestriction.UIT_I504)) {
     detected.push(...checkUitI504AaciConditions(equips));
   }
 
-  if (isBritish(ctype)) {
+  if (matches(AaciShipRestriction.BRITISH)) {
     detected.push(...checkBritishAaciConditions(equips));
   }
 
   // 戦艦三式弾
-  if (isBattleship(stype)) {
+  if (matches(AaciShipRestriction.BATTLESHIP)) {
     detected.push(...checkBattleshipSanshikiAaciConditions(equips));
   }
 

@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "flagships": {
+    "nelson_touch": [571, 576, 572, 577],
+    "nagato_touch": [541],
+    "mutsu_touch": [573],
+    "colorado_touch": [601, 1496, 913, 918],
+    "richelieu_touch": [392, 969, 724],
+    "warspite_touch": [364, 733],
+    "yamato_touch_2": [911, 916, 546],
+    "yamato_touch_3": [911, 916],
+    "kongou_night_attack": [591, 592, 593, 954, 694],
+    "submarine_fleet_attack": [184, 634, 635, 639, 640, 944, 949]
+  },
+  "partners": {
+    "nelson_touch": [
+      {
+        "fleetIndex": 2,
+        "validMasterIds": null
+      },
+      {
+        "fleetIndex": 4,
+        "validMasterIds": null
+      }
+    ],
+    "nagato_touch": [
+      {
+        "fleetIndex": 1,
+        "validMasterIds": null
+      }
+    ],
+    "mutsu_touch": [
+      {
+        "fleetIndex": 1,
+        "validMasterIds": null
+      }
+    ],
+    "colorado_touch": [
+      {
+        "fleetIndex": 1,
+        "validMasterIds": null
+      },
+      {
+        "fleetIndex": 2,
+        "validMasterIds": null
+      }
+    ],
+    "richelieu_touch": [
+      {
+        "fleetIndex": 1,
+        "validMasterIds": "flagships"
+      }
+    ],
+    "warspite_touch": [
+      {
+        "fleetIndex": 1,
+        "validMasterIds": "flagships"
+      }
+    ],
+    "yamato_touch_2": [
+      {
+        "fleetIndex": 1,
+        "validMasterIds": null
+      }
+    ],
+    "yamato_touch_3": [
+      {
+        "fleetIndex": 1,
+        "validMasterIds": null
+      },
+      {
+        "fleetIndex": 2,
+        "validMasterIds": null
+      }
+    ],
+    "kongou_night_attack": [
+      {
+        "fleetIndex": 1,
+        "validMasterIds": null
+      }
+    ],
+    "submarine_fleet_attack": [
+      {
+        "fleetIndex": 1,
+        "validMasterIds": null
+      },
+      {
+        "fleetIndex": 2,
+        "validMasterIds": null
+      }
+    ]
+  },
+  "yamatoPartners": [546, 360, 392, 969, 178, 724],
+  "kongouExtras": [
+    {
+      "flagshipId": 591,
+      "partnerIds": [439, 364, 927, 733, 151]
+    },
+    {
+      "flagshipId": 592,
+      "partnerIds": [152]
+    },
+    {
+      "flagshipId": 694,
+      "partnerIds": [697]
+    }
+  ],
+  "extraBattleships": [151, 152, 178, 360, 439, 492, 602, 697, 927, 935]
+}

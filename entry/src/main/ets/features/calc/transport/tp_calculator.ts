@@ -3,16 +3,19 @@ import {
   FleetType,
   getShipTypeTP,
   getSpecialShipTP,
-  getEquipmentTP,
   getVictoryMultiplier,
   VictoryRank,
   isCombinedFleet
 } from "./tp_types";
+import { transportItem } from "./transportIndex";
+import type { TransportKind } from "./transportRules";
 
 /** Equipment info for TP calculation */
 export interface TPEquipInfo {
   /** Equipment master ID */
   masterId: number;
+  /** Preserve the category even when different items have the same point value. */
+  kind: TransportKind;
   /** TP value of this equipment */
   tp: number;
   /** Whether this equipment may be consumed before landing */
@@ -145,7 +148,7 @@ export function calcShipTP(
   // Ship type TP
   const shipTypeTP = contributesToTP ? getShipTypeTP(stype) : 0;
 
-  // Special ship bonus (e.g., Kinu Kai Ni +8)
+  // Embedded transport bonus
   const specialBonusTP = contributesToTP ? getSpecialShipTP(shipMasterId) : 0;
 
   // Equipment TP
@@ -155,11 +158,11 @@ export function calcShipTP(
 
   if (contributesToTP) {
     for (const masterId of equipMasterIds) {
-      const tp = getEquipmentTP(masterId, equipTypes?.get(masterId));
-      if (tp > 0) {
-        const mayBeConsumed = tp === 1;
-        equipmentDetails.push({ masterId, tp, mayBeConsumed });
-        equipmentTP += tp;
+      const item = transportItem(masterId, equipTypes?.get(masterId));
+      if (item) {
+        const mayBeConsumed = item.kind === 'ration';
+        equipmentDetails.push({ masterId, tp: item.tp, kind: item.kind, mayBeConsumed });
+        equipmentTP += item.tp;
         if (mayBeConsumed) {
           hasConsumableEquipment = true;
         }
@@ -416,16 +419,15 @@ export function getTPBreakdown(result: FleetTPResult): TPBreakdown {
   let rationTP = 0;
   let otherEquipmentTP = 0;
 
-  // Ordinary transport equipment categories have distinct S-rank TP values.
   for (const ship of result.ships) {
     for (const equip of ship.equipmentDetails) {
-      if (equip.tp === 5) {
+      if (equip.kind === 'drum') {
         drumCanTP += equip.tp;
-      } else if (equip.tp === 8) {
+      } else if (equip.kind === 'landingCraft') {
         daihatsuTP += equip.tp;
-      } else if (equip.tp === 2) {
+      } else if (equip.kind === 'amphibious') {
         type2AmphibiousTP += equip.tp;
-      } else if (equip.tp === 1) {
+      } else if (equip.kind === 'ration') {
         rationTP += equip.tp;
       } else {
         otherEquipmentTP += equip.tp;

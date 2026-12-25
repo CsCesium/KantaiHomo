@@ -1,5 +1,5 @@
 import { ConsumedItem, ImprovementEntry, ReqGroup, Stage } from '../../../../domain/models/remodel';
-import { loadRemodel } from '../../../../features/referenceData';
+import { loadEquipmentGroups, loadRemodel } from '../../../../features/referenceData';
 import {
   subscribeGameState,
   getGameState,
@@ -8,6 +8,7 @@ import {
   getUseItemMasterName,
   getShipMasterName,
 } from '../../../../features/state';
+import { EquipmentGroups } from '../../../../features/panel/equipmentGroups';
 import { equipLabel } from '../../../../features/panel/panelConfig';
 import { kvGetString, kvSet } from '../../../../infra/storage/kv';
 
@@ -49,92 +50,7 @@ const BASE_ICONS: string[] = [
 
 const WEEK: string[] = ['日', '一', '二', '三', '四', '五', '六'];
 
-// 装备类型按普通装备 icon(api_type[3]) 细分。特殊图标变体（例如 10-11、17-2）不参与分类。
-interface GroupSpec { key: string; label: string; icon: number; }
 interface AddEquipPayload { clips?: Array<string | number>; }
-
-const ICON_GROUPS: GroupSpec[] = [
-  { key: 'i-1', label: '小口径主炮', icon: 1 },
-  { key: 'i-2', label: '中口径主炮', icon: 2 },
-  { key: 'i-3', label: '大口径主炮', icon: 3 },
-  { key: 'i-4', label: '副炮', icon: 4 },
-  { key: 'i-5', label: '鱼雷', icon: 5 },
-  { key: 'i-6', label: '舰载战斗机', icon: 6 },
-  { key: 'i-7', label: '舰载轰炸机', icon: 7 },
-  { key: 'i-8', label: '舰载攻击机', icon: 8 },
-  { key: 'i-9', label: '舰载侦察机', icon: 9 },
-  { key: 'i-10', label: '水上机', icon: 10 },
-  { key: 'i-11', label: '电探', icon: 11 },
-  { key: 'i-12', label: '对空强化弹', icon: 12 },
-  { key: 'i-13', label: '对舰强化弹', icon: 13 },
-  { key: 'i-14', label: '损害管制', icon: 14 },
-  { key: 'i-15', label: '对空机枪', icon: 15 },
-  { key: 'i-16', label: '高角炮', icon: 16 },
-  { key: 'i-17', label: '爆雷', icon: 17 },
-  { key: 'i-18', label: '声呐', icon: 18 },
-  { key: 'i-19', label: '机关强化', icon: 19 },
-  { key: 'i-20', label: '登陆艇', icon: 20 },
-  { key: 'i-21', label: '旋翼机', icon: 21 },
-  { key: 'i-22', label: '反潜巡逻机', icon: 22 },
-  { key: 'i-23', label: '增设装甲', icon: 23 },
-  { key: 'i-24', label: '探照灯', icon: 24 },
-  { key: 'i-25', label: '运输桶', icon: 25 },
-  { key: 'i-26', label: '修理设施', icon: 26 },
-  { key: 'i-27', label: '照明弹', icon: 27 },
-  { key: 'i-28', label: '司令部设施', icon: 28 },
-  { key: 'i-29', label: '航空人员', icon: 29 },
-  { key: 'i-30', label: '高射装置', icon: 30 },
-  { key: 'i-31', label: '对陆装备', icon: 31 },
-  { key: 'i-32', label: '水上舰人员', icon: 32 },
-  { key: 'i-33', label: '大型飞行艇', icon: 33 },
-  { key: 'i-34', label: '战斗粮食', icon: 34 },
-  { key: 'i-35', label: '补给物资', icon: 35 },
-  { key: 'i-36', label: '特型内火艇', icon: 36 },
-  { key: 'i-37', label: '陆上攻击机', icon: 37 },
-  { key: 'i-38', label: '局地战斗机', icon: 38 },
-  { key: 'i-39', label: '喷气景云', icon: 39 },
-  { key: 'i-40', label: '橘花改', icon: 40 },
-  { key: 'i-41', label: '运输机材', icon: 41 },
-  { key: 'i-42', label: '潜水舰装备', icon: 42 },
-  { key: 'i-43', label: '水上战斗机', icon: 43 },
-  { key: 'i-44', label: '陆军战斗机', icon: 44 },
-  { key: 'i-45', label: '夜间战斗机', icon: 45 },
-  { key: 'i-46', label: '夜间攻击机', icon: 46 },
-  { key: 'i-47', label: '陆上反潜机', icon: 47 },
-  { key: 'i-48', label: '袭击机', icon: 48 },
-  { key: 'i-49', label: '大型陆上机', icon: 49 },
-  { key: 'i-50', label: '水上侦察机', icon: 50 },
-  { key: 'i-51', label: '水上侦察机二', icon: 51 },
-  { key: 'i-52', label: 'DD战车', icon: 52 },
-  { key: 'i-54', label: '油罐装备', icon: 54 },
-  { key: 'i-55', label: '气球', icon: 55 },
-  { key: 'i-56', label: '喷气战斗机', icon: 56 },
-  { key: 'i-57', label: '震电系飞机', icon: 57 },
-  { key: 'i-58', label: '飞机装备', icon: 58 },
-  { key: 'i-59', label: '航空装备', icon: 59 },
-  { key: 'i-60', label: '震电改', icon: 60 },
-];
-
-const GROUP_LABEL: Map<string, string> = (() => {
-  const m = new Map<string, string>();
-  for (const g of ICON_GROUPS) m.set(g.key, g.label);
-  m.set('other', '其他');
-  return m;
-})();
-
-const GROUP_ICON: Map<string, number> = (() => {
-  const m = new Map<string, number>();
-  for (const g of ICON_GROUPS) m.set(g.key, g.icon);
-  m.set('other', 0);
-  return m;
-})();
-
-const CAT_ORDER: string[] = (() => {
-  const out: string[] = [];
-  for (const g of ICON_GROUPS) out.push(g.key);
-  out.push('other');
-  return out;
-})();
 
 const STAGE_LABELS: string[] = ['★0 ～ 5', '★6 ～ 9', 'MAX'];
 
@@ -161,29 +77,6 @@ const COLOR_FAV = '#FFB300';   // 收藏（star_fill）警示色
 /** 当前日本时间（UTC+9）的星期，0=日 … 6=土。 */
 function jstWeekday(): number {
   return new Date(Date.now() + 9 * 3600 * 1000).getUTCDay();
-}
-
-function iconGroupForIcon(iconType: number): string {
-  return iconType > 0 ? `i-${iconType}` : 'other';
-}
-
-function iconIdFromGroup(group: string): number {
-  if (group.indexOf('i-') !== 0) return 0;
-  const id = Number(group.substring(2));
-  return id > 0 ? Math.floor(id) : 0;
-}
-
-function catLabel(group: string): string {
-  const label = GROUP_LABEL.get(group);
-  if (label !== undefined) return label;
-  const icon = iconIdFromGroup(group);
-  return icon > 0 ? `图标${icon}` : '其他';
-}
-
-function catIcon(group: string): number {
-  const icon = GROUP_ICON.get(group);
-  if (icon !== undefined) return icon;
-  return iconIdFromGroup(group);
 }
 
 /** "普通 (确保)" 文本：确保值无效(<=0)或与普通相同时只显示普通值。 */
@@ -217,12 +110,15 @@ export default struct RemodelInfoPage {
   @Local private unimprovedMaterialHeld: Map<number, number> = new Map<number, number>();
 
   private entries: ImprovementEntry[] = [];
-  private loaded: boolean = false;
+  @Local private loaded: boolean = false;
+  private groups: EquipmentGroups = new EquipmentGroups();
+  private generation: number = 0;
   private unsubscribe: (() => void) | null = null;
 
   aboutToAppear(): void {
+    this.loaded = false;
     void this.loadFavorites();
-    void this.loadData();
+    void this.loadData(++this.generation);
     this.unsubscribe = subscribeGameState((changeType, _state) => {
       if (changeType === 'all' || changeType === 'ships') {
         this.rebuildRows();
@@ -231,18 +127,23 @@ export default struct RemodelInfoPage {
   }
 
   aboutToDisappear(): void {
+    this.generation++;
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;
     }
   }
 
-  private async loadData(): Promise<void> {
+  private async loadData(generation: number): Promise<void> {
     try {
-      const snapshot = await loadRemodel();
+      const result = await Promise.all([loadRemodel(), loadEquipmentGroups()]);
+      if (generation !== this.generation) return;
+      const snapshot = result[0];
+      this.groups = result[1];
       this.entries = snapshot.data.equipment;
       this.dataLabel = snapshot.source + ' · ' + snapshot.data.fetchedAt;
     } catch (e) {
+      if (generation !== this.generation) return;
       console.info('[RemodelInfoPage] improvement.json not loaded:', String(e));
       this.entries = [];
     }
@@ -372,7 +273,7 @@ export default struct RemodelInfoPage {
     const rows: RemodelRow[] = [];
     for (const e of this.entries) {
       const iconType = getSlotItemMasterIconType(e.id);
-      const group = iconGroupForIcon(iconType);
+      const group = this.groups.remodelKey(iconType);
       const masterName = getSlotItemMasterName(e.id);
       const convName = e.convertTo > 0 ? getSlotItemMasterName(e.convertTo) : '';
       rows.push({
@@ -401,13 +302,7 @@ export default struct RemodelInfoPage {
       if (this.todayOnly && !row.availToday) continue;
       cats.add(row.group);
     }
-    const orderedCats = CAT_ORDER.filter((c) => cats.has(c));
-    const extraCats: string[] = [];
-    cats.forEach((c: string) => {
-      if (CAT_ORDER.indexOf(c) < 0) extraCats.push(c);
-    });
-    extraCats.sort((a: string, b: string) => catIcon(a) - catIcon(b));
-    this.presentCats = orderedCats.concat(extraCats);
+    this.presentCats = this.groups.visible(cats);
     if (this.typeFilter !== 'all' && this.presentCats.indexOf(this.typeFilter) < 0) {
       this.typeFilter = 'all';
     }
@@ -475,12 +370,12 @@ export default struct RemodelInfoPage {
   @Builder
   private CatChip(type: string) {
     Row({ space: 3 }) {
-      if (type !== 'all' && catIcon(type) > 0) {
-        Image(equipLabel(catIcon(type)))
+      if (type !== 'all' && this.groups.chipIcon(type) > 0) {
+        Image(equipLabel(this.groups.chipIcon(type)))
           .width(15)
           .height(15)
       }
-      Text(type === 'all' ? '全部' : catLabel(type))
+      Text(this.groups.label(type))
         .fontSize(12)
         .fontColor(this.typeFilter === type ? COLOR_FG_CHIP_ACTIVE : COLOR_FG_CHIP)
         .fontWeight(this.typeFilter === type ? FontWeight.Medium : FontWeight.Regular)
@@ -523,7 +418,7 @@ export default struct RemodelInfoPage {
           this.CatChip('all')
           ForEach(this.presentCats, (c: string) => {
             this.CatChip(c)
-          }, (c: string) => `c-${c}`)
+          }, (c: string) => `c-${c}-${this.groups.label(c)}`)
         }
       }
       .scrollable(ScrollDirection.Horizontal)
@@ -852,7 +747,7 @@ export default struct RemodelInfoPage {
 
       if (this.visibleRows.length === 0) {
         Column() {
-          Text(this.allRows.length === 0 ? '暂无改修数据' : '当前筛选下无可改修装备')
+          Text(!this.loaded ? '正在读取改修资料…' : this.allRows.length === 0 ? '暂无改修数据' : '当前筛选下无可改修装备')
             .fontSize(13)
             .fontColor('#666')
         }

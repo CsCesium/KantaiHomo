@@ -1,5 +1,7 @@
 
 // ==================== Data Retrieval ====================
+import { isLoSBranch } from './branchRules';
+import { getLoSBranch } from './branchIndex';
 import {
   DEFAULT_HQ_LEVEL,
   FleetLoSResult,
@@ -232,6 +234,10 @@ export async function calcFleetLoSForNode(
   retreatedShipUids: Set<number> = getCurrentRetreatedShipUids(),
   isCombinedFleet: boolean = false,
 ): Promise<LoSCalculationResult | null> {
+  // Keep the default multiplier for unknown nodes only. A known node still waiting
+  // for its local table must not silently report a standard ×1 score.
+  const key = mapId + '/' + node;
+  if (isLoSBranch(key) && !getLoSBranch(key)) return null;
   const level = hqLevel ?? await getHQLevel();
 
   if (isCombinedFleet) {

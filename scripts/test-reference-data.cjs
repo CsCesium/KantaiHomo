@@ -30,6 +30,27 @@ function compile(file, imports = {}, probes = '') {
 
 const model = compile('domain/models/remodel');
 const equipmentRules = compile('features/panel/equipmentRules');
+const displayRules = compile('features/panel/equipmentDisplayRules');
+const displayGroups = compile('features/panel/equipmentGroups');
+const displayTable = require('../entry/src/main/resources/rawfile/data/equipment_groups.json');
+const aswRules = compile('features/panel/openingAswRules');
+const aaciRules = compile('features/calc/aaci/shipRules');
+const aaciModule = () => compile('features/calc/aaci/shipIndex', { './shipRules': aaciRules });
+const aaciTable = require('../entry/src/main/resources/rawfile/data/aaci_ships.json');
+const parameterRules = compile('features/calc/aaci/parameterRules');
+const parameterModule = () => compile('features/calc/aaci/aaci_types', { './parameterRules': parameterRules });
+const parameterTable = require('../entry/src/main/resources/rawfile/data/aaci_parameters.json');
+const specialRules = compile('features/calc/rate/specialAttackRules');
+const specialModule = () => compile('features/calc/rate/specialAttackIndex', { './specialAttackRules': specialRules });
+const specialTable = require('../entry/src/main/resources/rawfile/data/special_attacks.json');
+const tpRules = compile('features/calc/transport/transportRules');
+const tpModule = () => compile('features/calc/transport/transportIndex', { './transportRules': tpRules });
+const tpTable = require('../entry/src/main/resources/rawfile/data/transport_points.json');
+const losRules = compile('features/calc/los/branchRules');
+const losModule = () => compile('features/calc/los/branchIndex', { './branchRules': losRules });
+const losTable = require('../entry/src/main/resources/rawfile/data/los_branches.json');
+const aswModule = compile('features/panel/openingAswIndex', { './openingAswRules': aswRules });
+const aswTable = require('../entry/src/main/resources/rawfile/data/opening_asw.json');
 const expeditionRules = compile('features/expedition/expeditionRules');
 const routeRules = compile('features/routePrediction/atlasRules');
 const avatarRules = compile('features/game/avatarIndex');
@@ -136,6 +157,34 @@ function harness(t, bundledAvatars = true) {
           const data = state.badExpedition || state.release.expeditions;
           return { responseCode: 200, result: Uint8Array.from(data).buffer };
         }
+        if (state.release.tpHash && url === base + 'objects/sha256/' + state.release.tpHash) {
+          assert.equal(options.maxLimit, state.release.points.length);
+          return { responseCode: 200, result: Uint8Array.from(state.badTP || state.release.points).buffer };
+        }
+        if (state.release.losHash && url === base + 'objects/sha256/' + state.release.losHash) {
+          assert.equal(options.maxLimit, state.release.branches.length);
+          return { responseCode: 200, result: Uint8Array.from(state.badLoS || state.release.branches).buffer };
+        }
+        if (state.release.specialHash && url === base + 'objects/sha256/' + state.release.specialHash) {
+          assert.equal(options.maxLimit, state.release.eligibility.length);
+          return { responseCode: 200, result: Uint8Array.from(state.badSpecial || state.release.eligibility).buffer };
+        }
+        if (state.release.parameterHash && url === base + 'objects/sha256/' + state.release.parameterHash) {
+          assert.equal(options.maxLimit, state.release.parameters.length);
+          return { responseCode: 200, result: Uint8Array.from(state.badParameters || state.release.parameters).buffer };
+        }
+        if (state.release.aaciHash && url === base + 'objects/sha256/' + state.release.aaciHash) {
+          assert.equal(options.maxLimit, state.release.aaci.length);
+          return { responseCode: 200, result: Uint8Array.from(state.badAaci || state.release.aaci).buffer };
+        }
+        if (state.release.aswHash && url === base + 'objects/sha256/' + state.release.aswHash) {
+          assert.equal(options.maxLimit, state.release.asw.length);
+          return { responseCode: 200, result: Uint8Array.from(state.badAsw || state.release.asw).buffer };
+        }
+        if (state.release.displayHash && url === base + 'objects/sha256/' + state.release.displayHash) {
+          assert.equal(options.maxLimit, state.release.display.length);
+          return { responseCode: 200, result: Uint8Array.from(state.badDisplay || state.release.display).buffer };
+        }
         if (state.release.equipmentHash && url === base + 'objects/sha256/' + state.release.equipmentHash) {
           assert.equal(options.maxLimit, state.release.rules.length);
           const data = state.badEquipment || state.release.rules;
@@ -188,6 +237,13 @@ function harness(t, bundledAvatars = true) {
   });
   const deps = { '../../domain/models/remodel': model, '../../infra/referenceData': platform,
     '../expedition/expeditionRules': expeditionRules,
+    '../panel/equipmentDisplayRules': displayRules, '../panel/equipmentGroups': displayGroups,
+    '../panel/openingAswRules': aswRules, '../panel/openingAswIndex': aswModule,
+    '../calc/aaci/shipRules': aaciRules,
+    '../calc/aaci/parameterRules': parameterRules,
+    '../calc/rate/specialAttackRules': specialRules,
+    '../calc/transport/transportRules': tpRules,
+    '../calc/los/branchRules': losRules,
     '../routePrediction/atlasRules': routeRules,
     '../game/avatarIndex': avatarRules,
     '../quests/tables': compile('features/quests/tables'), '../panel/equipmentRules': equipmentRules };
@@ -200,7 +256,13 @@ function harness(t, bundledAvatars = true) {
   const avatarCache = compile('features/referenceData/avatarCache', { ...deps, './manifest': manifest,
     '../../infra/avatarFiles': files, '../game/shipAvatar': policy });
   const preferences = new Map();
-  const openApp = (panel = panelModule()) => compile('features/referenceData/index', {
+  const openApp = (panel = panelModule(), aaci = aaciModule(), params = parameterModule(),
+    special = specialModule(), los = losModule(), tp = tpModule()) => compile('features/referenceData/index', {
+    '../calc/transport/transportIndex': tp,
+    '../calc/los/branchIndex': los,
+    '../calc/rate/specialAttackIndex': special,
+    '../calc/aaci/shipIndex': aaci,
+    '../calc/aaci/aaci_types': params,
     ...deps, './store': store, './manifest': manifest, './avatarCache': avatarCache, '../panel/equipmentClassification': panel,
     '../game/shipAvatar': policy,
     '../../infra/storage/kv': {
@@ -212,6 +274,13 @@ function harness(t, bundledAvatars = true) {
     },
     '../../infra/appContext': { getAppContext: () => ({ filesDir: root, resourceManager: {
       getRawFileContent(name) {
+        if (state.noDisplay && name === 'data/equipment_groups.json') throw new Error('Missing display table');
+        if (state.noAsw && name === 'data/opening_asw.json') throw new Error('Missing opening ASW table');
+        if (state.noAaci && name === 'data/aaci_ships.json') throw new Error('Missing AACI ship table');
+        if (state.noParameters && name === 'data/aaci_parameters.json') throw new Error('Missing AACI parameters');
+        if (state.noSpecial && name === 'data/special_attacks.json') throw new Error('Missing special attacks');
+        if (state.noTP && name === 'data/transport_points.json') throw new Error('Missing TP table');
+        if (state.noLoS && name === 'data/los_branches.json') throw new Error('Missing LoS table');
         if (name.startsWith('ship/avatar/')) {
           state.avatarReads.push(name);
           if (!bundledAvatars) throw new Error('No packaged avatars');
@@ -673,6 +742,828 @@ test('skipping the first quest version persists, and never changes the remodel s
   assert.equal(info.revision, 2);
   await app.resumeReference(2, 'quests');
   assert.equal((await openApp().referenceStatus()).quests.source, 'Beta r2');
+});
+
+function aaciRelease(revision, edit = () => {}, editGroup = () => {}, extra = () => {}) {
+  const data = structuredClone(aaciTable);
+  edit(data);
+  const aaci = Buffer.from(JSON.stringify(data));
+  const aaciHash = sha(aaci);
+  const release = makeRelease(revision, 0, payload => {
+    const group = { schema: 1, requires: ['aaciShips.v1'], minVersionCode: version,
+      sourceVersion: String(data.version), objects: { ships: { bytes: aaci.length, sha256: aaciHash } } };
+    editGroup(group);
+    payload.groups.aaciShips = group;
+    extra(payload.groups);
+  });
+  return { ...release, aaci, aaciHash, revision };
+}
+
+function losRelease(revision, edit = () => {}, editGroup = () => {}, extra = () => {}) {
+  const data = structuredClone(losTable);
+  edit(data);
+  const branches = Buffer.from(JSON.stringify(data));
+  const losHash = sha(branches);
+  const release = aaciRelease(revision, undefined, undefined, groups => {
+    groups.losBranches = { schema: 1, requires: ['losBranches.v1'], minVersionCode: version,
+      sourceVersion: String(data.version), objects: { branches: { bytes: branches.length, sha256: losHash } } };
+    editGroup(groups.losBranches);
+    extra(groups);
+  });
+  return { ...release, branches, losHash };
+}
+
+function transportRelease(revision, edit = () => {}, editGroup = () => {}) {
+  const data = structuredClone(tpTable);
+  edit(data);
+  const points = Buffer.from(JSON.stringify(data));
+  const tpHash = sha(points);
+  const release = losRelease(revision, undefined, undefined, groups => {
+    groups.transportPoints = { schema: 1, requires: ['transportPoints.v1'], minVersionCode: version,
+      sourceVersion: String(data.version), objects: { points: { bytes: points.length, sha256: tpHash } } };
+    editGroup(groups.transportPoints);
+  });
+  return { ...release, points, tpHash };
+}
+
+test('TP uses the startup snapshot and supports independent rollback, offline resume and unchanged objects', async t => {
+  const { state, openApp } = harness(t);
+  const start = tp => openApp(undefined, undefined, undefined, undefined, undefined, tp);
+  const old = tpModule(), current = tpModule();
+  const ui = start(old);
+  const change = table => {
+    table.version++;
+    table.equipment.find(g => g.kind === 'drum').tp = 9;
+    table.shipBonuses[0].tp = 10;
+  };
+  state.release = makeRelease(1);
+  await automaticCheck(ui);
+  assert.equal((await ui.referenceStatus()).transportPoints.count, 37);
+  state.release = transportRelease(2, change);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.match(ui.referenceFeedback(), /运输量 TP/);
+  assert.equal((await ui.referenceStatus()).transportPoints.next, 'Beta r2');
+  const first = ui.loadTransportPoints();
+  assert.equal(first, ui.loadTransportPoints());
+  assert(await first);
+  assert.equal(old.getEquipmentTP(75), 5);
+  const next = start(current);
+  assert(await next.loadTransportPoints());
+  assert.equal(current.getEquipmentTP(75), 9);
+  assert.equal(current.getEquipmentTP(9999, 30), 9);
+  assert.equal(current.getSpecialShipTP(487), 10);
+  assert.equal((await next.referenceStatus()).transportPoints.version, '2');
+  const requests = state.requests.length;
+  state.release = transportRelease(3, change);
+  await next.checkReferenceNow();
+  assert.equal((await next.referenceStatus()).transportPoints.next, '');
+  state.noTP = true;
+  await next.rollbackReference(3, 0, 'transportPoints');
+  assert(next.referenceFailed());
+  assert.equal((await next.referenceStatus()).transportPoints.revision, 3);
+  state.noTP = false;
+  await next.rollbackReference(3, 0, 'transportPoints');
+  assert.equal((await next.referenceStatus()).transportPoints.next, '随包');
+  assert.equal(current.getEquipmentTP(75), 9);
+  const held = openApp();
+  assert.equal((await held.referenceStatus()).transportPoints.meta.skippedRevision, 3);
+  await held.resumeReference(3, 'transportPoints');
+  assert.equal((await held.referenceStatus()).transportPoints.next, 'Beta r3');
+  assert.equal((await openApp().referenceStatus()).transportPoints.revision, 3);
+  assert.equal(state.requests.length, requests + 1);
+  state.release = transportRelease(4);
+  await held.checkReferenceNow();
+  await held.rollbackReference(4, 3, 'transportPoints');
+  const rolled = await openApp().referenceStatus();
+  assert.equal(rolled.transportPoints.revision, 3);
+  assert.equal(rolled.losBranches.revision, 4);
+});
+
+test('a missing TP table does not block LoS and can be retried without a network request', async t => {
+  const { ui, state } = harness(t);
+  state.noTP = true;
+  assert.equal(await ui.loadTransportPoints(), false);
+  assert.equal((await ui.referenceStatus()).transportPoints.source, '不可用');
+  assert(await ui.loadLoSBranches());
+  state.noTP = false;
+  assert(await ui.loadTransportPoints());
+  assert.equal(state.requests.length, 0);
+});
+
+test('TP rejects incompatible or malformed data and recovers from damaged cache objects', async t => {
+  const { ui, state, dir, openApp } = harness(t);
+  state.release = transportRelease(2);
+  const first = state.release.tpHash;
+  await ui.checkReferenceNow();
+  for (const release of [
+    transportRelease(3, undefined, g => g.objects.points.bytes = 65537),
+    transportRelease(4, undefined, g => g.requires = ['transportPoints.v2']),
+    transportRelease(5, undefined, g => g.sourceVersion = '9'),
+    transportRelease(6, d => d.equipment.pop()),
+    transportRelease(7, d => d.shipTypes[0].tp = 0),
+    transportRelease(8, d => d.shipBonuses.push(d.shipBonuses[0])),
+    transportRelease(9, d => d.equipment[0].ids.push(75)),
+    transportRelease(10, d => d.equipment[0].kind = 'other'),
+  ]) {
+    state.release = release;
+    await ui.checkReferenceNow();
+    assert(ui.referenceFailed());
+    const status = await openApp().referenceStatus();
+    assert.equal(status.transportPoints.revision, 2);
+    assert.equal(status.losBranches.revision, release.revision);
+  }
+  state.release = transportRelease(11, d => d.version++);
+  state.badTP = Buffer.alloc(state.release.points.length);
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).transportPoints.meta.pendingRevision, 11);
+  state.badTP = null;
+  await ui.checkReferenceNow();
+  assert.equal((await ui.referenceStatus()).transportPoints.meta.previousRevision, 2);
+  const corrupt = hash => fs.writeFileSync(path.join(dir, 'transportPoints/objects', hash), 'bad');
+  corrupt(state.release.tpHash);
+  assert.equal((await openApp().referenceStatus()).transportPoints.revision, 2);
+  corrupt(first);
+  assert.equal((await openApp().referenceStatus()).transportPoints.source, '随包');
+});
+
+test('LoS uses the startup snapshot, renews without downloading again and rolls back offline', async t => {
+  const { state, openApp } = harness(t);
+  const start = los => openApp(undefined, undefined, undefined, undefined, los);
+  const old = losModule(), current = losModule();
+  const ui = start(old);
+  const change = table => {
+    table.version++;
+    Object.assign(table.branches.find(b => b.mapId === '2-5'), { coefficient: 2, high: 36 });
+  };
+  state.release = makeRelease(1);
+  await automaticCheck(ui);
+  assert.equal((await ui.referenceStatus()).losBranches.count, 12);
+  state.release = losRelease(2, change);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.match(ui.referenceFeedback(), /索敌分歧/);
+  assert.equal((await ui.referenceStatus()).losBranches.next, 'Beta r2');
+  const first = ui.loadLoSBranches();
+  assert.equal(first, ui.loadLoSBranches());
+  assert(await first);
+  assert.equal(old.getBranchCoefficient('2-5', 'I'), 1);
+  const next = start(current);
+  assert(await next.loadLoSBranches());
+  assert.equal(current.getBranchCoefficient('2-5', 'I'), 2);
+  assert.equal(current.getBranchPointInfo('2-5', 'I').requiredLoS, 36);
+  assert.equal((await next.referenceStatus()).losBranches.version, '2');
+  const requests = state.requests.length;
+  state.release = losRelease(3, change);
+  await next.checkReferenceNow();
+  assert.equal((await next.referenceStatus()).losBranches.next, '');
+  state.noLoS = true;
+  await next.rollbackReference(3, 0, 'losBranches');
+  assert(next.referenceFailed());
+  assert.equal((await next.referenceStatus()).losBranches.revision, 3);
+  state.noLoS = false;
+  await next.rollbackReference(3, 0, 'losBranches');
+  assert.equal((await next.referenceStatus()).losBranches.next, '随包');
+  assert.equal(current.getBranchCoefficient('2-5', 'I'), 2);
+  const held = openApp();
+  assert.equal((await held.referenceStatus()).losBranches.meta.skippedRevision, 3);
+  await held.resumeReference(3, 'losBranches');
+  assert.equal((await held.referenceStatus()).losBranches.next, 'Beta r3');
+  assert.equal((await openApp().referenceStatus()).losBranches.revision, 3);
+  assert.equal(state.requests.length, requests + 1);
+  state.release = losRelease(4);
+  await held.checkReferenceNow();
+  await held.rollbackReference(4, 3, 'losBranches');
+  const rolled = await openApp().referenceStatus();
+  assert.equal(rolled.losBranches.revision, 3);
+  assert.equal(rolled.aaciShips.revision, 4);
+});
+
+test('a missing LoS table does not block the atlas and can be retried locally', async t => {
+  const { ui, state } = harness(t);
+  state.noLoS = true;
+  assert.equal(await ui.loadLoSBranches(), false);
+  assert.equal((await ui.referenceStatus()).losBranches.source, '不可用');
+  assert.equal((await ui.loadRoutes()).maps.length, 37);
+  state.noLoS = false;
+  assert(await ui.loadLoSBranches());
+  assert.equal(state.requests.length, 0);
+});
+
+test('LoS rejects incompatible, stale or malformed data and recovers from damaged cache objects', async t => {
+  const { ui, state, dir, openApp } = harness(t);
+  state.release = losRelease(2);
+  const first = state.release.losHash;
+  await ui.checkReferenceNow();
+  for (const release of [
+    losRelease(3, undefined, g => g.objects.branches.bytes = 65537),
+    losRelease(4, undefined, g => g.requires = ['losBranches.v2']),
+    losRelease(5, undefined, g => g.sourceVersion = '9'),
+    losRelease(6, d => d.branches.pop()),
+    losRelease(7, d => d.branches[0].hqCoefficient = 0.5),
+    losRelease(8, d => d.branches[0].coefficient = 5),
+    losRelease(9, d => d.branches[0].low = 999),
+    losRelease(10, d => d.branches[0].pass = 'Z'),
+  ]) {
+    state.release = release;
+    await ui.checkReferenceNow();
+    assert(ui.referenceFailed());
+    const status = await openApp().referenceStatus();
+    assert.equal(status.losBranches.revision, 2);
+    assert.equal(status.aaciShips.revision, release.revision);
+  }
+  state.release = losRelease(11, d => d.version++);
+  state.badLoS = Buffer.alloc(state.release.branches.length);
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).losBranches.meta.pendingRevision, 11);
+  state.badLoS = null;
+  await ui.checkReferenceNow();
+  assert.equal((await ui.referenceStatus()).losBranches.meta.previousRevision, 2);
+  const corrupt = hash => fs.writeFileSync(path.join(dir, 'losBranches/objects', hash), 'bad');
+  corrupt(state.release.losHash);
+  assert.equal((await openApp().referenceStatus()).losBranches.revision, 2);
+  corrupt(first);
+  assert.equal((await openApp().referenceStatus()).losBranches.source, '随包');
+});
+
+function specialRelease(revision, edit = () => {}, editGroup = () => {}) {
+  const data = structuredClone(specialTable);
+  edit(data);
+  const eligibility = Buffer.from(JSON.stringify(data));
+  const specialHash = sha(eligibility);
+  const release = aaciRelease(revision, undefined, undefined, groups => {
+    groups.specialAttacks = { schema: 1, requires: ['specialAttacks.v1'], minVersionCode: version,
+      sourceVersion: String(data.version), objects: { eligibility: { bytes: eligibility.length, sha256: specialHash } } };
+    editGroup(groups.specialAttacks);
+  });
+  return { ...release, eligibility, specialHash };
+}
+
+test('special attack flagships and partners share a pinned session and roll back independently of AACI', async t => {
+  const { state, openApp } = harness(t);
+  const old = specialModule();
+  const ui = openApp(undefined, undefined, undefined, old);
+  const edit = table => {
+    table.version++;
+    table.flagships.richelieu_touch.push(9001);
+    table.partners.richelieu_touch[0].validMasterIds = [9002];
+  };
+  state.release = makeRelease(1);
+  await automaticCheck(ui);
+  assert.equal((await ui.referenceStatus()).specialAttacks.count, 10);
+  state.release = specialRelease(2, edit);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.match(ui.referenceFeedback(), /特殊攻击编成/);
+  assert.equal((await ui.referenceStatus()).specialAttacks.next, 'Beta r2');
+  assert(await ui.loadSpecialAttacks());
+  assert(!old.SPECIAL_ATTACK_FLAGSHIP_IDS.richelieu_touch.has(9001));
+  assert(!old.SPECIAL_ATTACK_PARTNER_SPECS.richelieu_touch[0].validMasterIds.has(9002));
+  const updated = specialModule();
+  const next = openApp(undefined, undefined, undefined, updated);
+  assert(!next.specialAttacksReady());
+  const loading = next.loadSpecialAttacks();
+  assert.equal(loading, next.loadSpecialAttacks());
+  assert(await loading);
+  assert(next.specialAttacksReady());
+  assert(updated.SPECIAL_ATTACK_FLAGSHIP_IDS.richelieu_touch.has(9001));
+  assert(updated.SPECIAL_ATTACK_PARTNER_SPECS.richelieu_touch[0].validMasterIds.has(9002));
+  assert.equal((await next.referenceStatus()).specialAttacks.version, '2');
+  const requests = state.requests.length;
+  state.release = specialRelease(3, edit);
+  await next.checkReferenceNow();
+  assert.equal((await next.referenceStatus()).specialAttacks.next, '');
+  assert.equal(state.requests.length, requests + 1);
+  state.noSpecial = true;
+  await next.rollbackReference(3, 0, 'specialAttacks');
+  assert(next.referenceFailed());
+  assert.equal((await next.referenceStatus()).specialAttacks.revision, 3);
+  state.noSpecial = false;
+  await next.rollbackReference(3, 0, 'specialAttacks');
+  assert.equal((await next.referenceStatus()).specialAttacks.next, '随包');
+  assert(updated.SPECIAL_ATTACK_FLAGSHIP_IDS.richelieu_touch.has(9001));
+  const held = openApp();
+  const status = await held.referenceStatus();
+  assert.equal(status.specialAttacks.meta.skippedRevision, 3);
+  assert.equal(status.aaciShips.revision, 3);
+  await held.resumeReference(3, 'specialAttacks');
+  assert.equal((await held.referenceStatus()).specialAttacks.next, 'Beta r3');
+  assert.equal((await openApp().referenceStatus()).specialAttacks.revision, 3);
+  assert.equal(state.requests.length, requests + 1);
+  state.release = specialRelease(4);
+  await held.checkReferenceNow();
+  await held.rollbackReference(4, 3, 'specialAttacks');
+  const rolled = await openApp().referenceStatus();
+  assert.equal(rolled.specialAttacks.revision, 3);
+  assert.equal(rolled.aaciShips.revision, 4);
+});
+
+test('missing special attack data retries locally and does not prevent AACI startup', async t => {
+  const { ui, state } = harness(t);
+  state.noSpecial = true;
+  assert.equal(await ui.loadSpecialAttacks(), false);
+  assert.equal(ui.specialAttacksReady(), false);
+  assert.equal((await ui.referenceStatus()).specialAttacks.source, '不可用');
+  assert(await ui.loadAaciData());
+  state.noSpecial = false;
+  assert(await ui.loadSpecialAttacks());
+  assert(ui.specialAttacksReady());
+  assert.equal(state.requests.length, 0);
+});
+
+test('bad special attack data leaves a verified cache, then falls back to previous or bundled data', async t => {
+  const { ui, state, dir, openApp } = harness(t);
+  state.release = specialRelease(2);
+  const first = state.release.specialHash;
+  await ui.checkReferenceNow();
+  for (const release of [
+    specialRelease(3, undefined, g => g.objects.eligibility.bytes = 65537),
+    specialRelease(4, undefined, g => g.requires = ['specialAttacks.v2']),
+    specialRelease(5, undefined, g => g.sourceVersion = '9'),
+    specialRelease(6, d => d.flagships.yamato_touch_3.push(9001)),
+    specialRelease(7, d => d.partners.nelson_touch[1].fleetIndex = 2),
+    specialRelease(8, d => d.partners.warspite_touch[0].validMasterIds = null),
+    specialRelease(9, d => d.kongouExtras[0].flagshipId = 541),
+    specialRelease(10, d => d.formula = 'unknown'),
+  ]) {
+    state.release = release;
+    await ui.checkReferenceNow();
+    assert(ui.referenceFailed());
+    const status = await openApp().referenceStatus();
+    assert.equal(status.specialAttacks.revision, 2);
+    assert.equal(status.aaciShips.revision, release.revision);
+  }
+  state.release = specialRelease(11, d => d.version++);
+  state.badSpecial = Buffer.alloc(state.release.eligibility.length);
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).specialAttacks.meta.pendingRevision, 11);
+  state.badSpecial = null;
+  await ui.checkReferenceNow();
+  assert.equal((await ui.referenceStatus()).specialAttacks.meta.previousRevision, 2);
+  const corrupt = hash => fs.writeFileSync(path.join(dir, 'specialAttacks/objects', hash), 'bad');
+  corrupt(state.release.specialHash);
+  assert.equal((await openApp().referenceStatus()).specialAttacks.revision, 2);
+  corrupt(first);
+  assert.equal((await openApp().referenceStatus()).specialAttacks.source, '随包');
+});
+
+function parameterRelease(revision, edit = () => {}, editGroup = () => {}) {
+  const data = structuredClone(parameterTable);
+  edit(data);
+  const parameters = Buffer.from(JSON.stringify(data));
+  const parameterHash = sha(parameters);
+  const release = aaciRelease(revision, undefined, undefined, groups => {
+    groups.aaciParameters = { schema: 1, requires: ['aaciParameters.v1'], minVersionCode: version,
+      sourceVersion: String(data.version), objects: { parameters: { bytes: parameters.length, sha256: parameterHash } } };
+    editGroup(groups.aaciParameters);
+  });
+  return { ...release, parameters, parameterHash };
+}
+
+test('AACI parameters pin before download, reuse unchanged objects and roll back separately from ships', async t => {
+  const { state, openApp } = harness(t);
+  const original = parameterModule();
+  const ui = openApp(undefined, undefined, original);
+  const change = d => { d.version++; d.types[0].description = 'Changed'; };
+  const first = parameterTable.types[0];
+  state.release = makeRelease(1);
+  await automaticCheck(ui);
+  assert.equal((await ui.referenceStatus()).aaciParameters.count, 49);
+  state.release = parameterRelease(2, change);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.match(ui.referenceFeedback(), /对空 CI 参数/);
+  assert(await ui.loadAaciData());
+  assert.equal(original.getAaciInfo(first.id).description, first.description);
+  assert.equal((await ui.referenceStatus()).aaciParameters.next, 'Beta r2');
+  const updated = parameterModule();
+  const next = openApp(undefined, undefined, updated);
+  assert.equal(next.aaciDataReady(), false);
+  assert(await next.loadAaciData());
+  assert(next.aaciDataReady());
+  assert.equal(updated.getAaciInfo(first.id).description, 'Changed');
+  const status = await next.referenceStatus();
+  assert.equal(status.aaciParameters.version, '2');
+  assert.equal(status.aaciParameters.count, 49);
+  const before = state.requests.length;
+  state.release = parameterRelease(3, change);
+  await next.checkReferenceNow();
+  assert.equal((await next.referenceStatus()).aaciParameters.next, '');
+  assert.equal(state.requests.length, before + 1);
+  state.noParameters = true;
+  await next.rollbackReference(3, 0, 'aaciParameters');
+  assert.equal(next.referenceFailed(), true);
+  assert.equal((await next.referenceStatus()).aaciParameters.revision, 3);
+  state.noParameters = false;
+  await next.rollbackReference(3, 0, 'aaciParameters');
+  assert.equal((await next.referenceStatus()).aaciParameters.next, '随包');
+  assert.equal(updated.getAaciInfo(first.id).description, 'Changed');
+  const held = openApp();
+  const pinned = await held.referenceStatus();
+  assert.equal(pinned.aaciParameters.meta.skippedRevision, 3);
+  assert.equal(pinned.aaciShips.revision, 3);
+  await held.resumeReference(3, 'aaciParameters');
+  assert.equal((await held.referenceStatus()).aaciParameters.next, 'Beta r3');
+  assert.equal((await openApp().referenceStatus()).aaciParameters.revision, 3);
+  assert.equal(state.requests.length, before + 1);
+  state.release = parameterRelease(4);
+  await held.checkReferenceNow();
+  await held.rollbackReference(4, 3, 'aaciParameters');
+  const rolled = await openApp().referenceStatus();
+  assert.equal(rolled.aaciParameters.revision, 3);
+  assert.equal(rolled.aaciShips.revision, 4);
+});
+
+test('both AACI sources must be ready, and missing local parameters can be retried offline', async t => {
+  const { state, openApp } = harness(t);
+  state.noParameters = true;
+  const index = aaciModule(), params = parameterModule();
+  const app = openApp(undefined, index, params);
+  assert.equal(await app.loadAaciData(), false);
+  assert.equal(app.aaciDataReady(), false);
+  assert(index.aaciShipsReady());
+  assert.equal(params.getAaciInfo(1), undefined);
+  assert.equal((await app.referenceStatus()).aaciParameters.source, '不可用');
+  state.noParameters = false;
+  assert(await app.loadAaciData());
+  assert(app.aaciDataReady());
+  assert.equal(params.getAllAaciTypesSorted().length, 49);
+  assert.equal(state.requests.length, 0);
+});
+
+test('invalid AACI parameters leave the last good table intact and allow independent list updates', async t => {
+  const { state, ui, dir, openApp } = harness(t);
+  state.release = parameterRelease(2);
+  const first = state.release.parameterHash;
+  await ui.checkReferenceNow();
+  for (const release of [
+    parameterRelease(3, undefined, g => g.objects.parameters.bytes = 65537),
+    parameterRelease(4, undefined, g => g.requires = ['aaciParameters.v2']),
+    parameterRelease(5, undefined, g => g.sourceVersion = '9'),
+    parameterRelease(6, d => d.types[0].id = 129),
+    parameterRelease(7, d => d.types[0].baseRate = 1.1),
+    parameterRelease(8, d => d.types[0].shipRestriction = 'any'),
+    parameterRelease(9, d => d.types[0].id = d.types[1].id),
+    parameterRelease(10, d => d.types.pop()),
+  ]) {
+    state.release = release;
+    await ui.checkReferenceNow();
+    assert.equal(ui.referenceFailed(), true);
+    const status = await openApp().referenceStatus();
+    assert.equal(status.aaciParameters.revision, 2);
+    assert.equal(status.aaciShips.revision, release.revision);
+  }
+  state.release = parameterRelease(11, d => d.version++);
+  state.badParameters = Buffer.alloc(state.release.parameters.length);
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).aaciParameters.meta.pendingRevision, 11);
+  state.badParameters = null;
+  await ui.checkReferenceNow();
+  assert.equal((await ui.referenceStatus()).aaciParameters.meta.previousRevision, 2);
+  const corrupt = hash => fs.writeFileSync(path.join(dir, 'aaciParameters/objects', hash), 'bad');
+  corrupt(state.release.parameterHash);
+  assert.equal((await openApp().referenceStatus()).aaciParameters.revision, 2);
+  corrupt(first);
+  assert.equal((await openApp().referenceStatus()).aaciParameters.source, '随包');
+});
+
+test('AACI consumers share one startup snapshot, including late opens and independent offline rollback', async t => {
+  const { state, openApp } = harness(t);
+  const original = aaciModule();
+  const ui = openApp(undefined, original);
+  state.release = makeRelease(1);
+  await automaticCheck(ui);
+  assert.equal((await ui.referenceStatus()).aaciShips.count, 70);
+  const add = d => { d.version++; d.groups.KITAKAMI_K3.push(9001); };
+  state.release = aaciRelease(2, add);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.match(ui.referenceFeedback(), /对空 CI 名单/);
+  const ready = ui.loadAaciShips();
+  assert.equal(ready, ui.loadAaciShips());
+  assert.equal(await ready, true);
+  assert.equal(original.inAaciGroup('KITAKAMI_K3', 9001), false);
+  assert.equal((await ui.referenceStatus()).aaciShips.next, 'Beta r2');
+  assert.equal(state.requests.length, 4);
+  const updated = aaciModule();
+  const next = openApp(undefined, updated);
+  assert.equal(await next.loadAaciShips(), true);
+  assert(updated.inAaciGroup('KITAKAMI_K3', 9001));
+  const status = await next.referenceStatus();
+  assert.equal(status.aaciShips.version, '2');
+  assert.equal(status.aaciShips.count, 71);
+  assert.equal(status.openingAsw.source, '随包');
+  state.release = aaciRelease(3, add);
+  await next.checkReferenceNow();
+  assert.equal((await next.referenceStatus()).aaciShips.next, '');
+  assert.equal(state.requests.length, 5);
+  await next.rollbackReference(3, 0, 'aaciShips');
+  assert.equal((await next.referenceStatus()).aaciShips.next, '随包');
+  assert(updated.inAaciGroup('KITAKAMI_K3', 9001));
+  state.release = null;
+  const held = openApp();
+  assert.equal((await held.referenceStatus()).aaciShips.meta.skippedRevision, 3);
+  await held.resumeReference(3, 'aaciShips');
+  assert.equal((await held.referenceStatus()).aaciShips.next, 'Beta r3');
+  assert.equal((await openApp().referenceStatus()).aaciShips.revision, 3);
+  assert.equal(state.requests.length, 5);
+  state.release = aaciRelease(4);
+  await held.checkReferenceNow();
+  await held.rollbackReference(4, 3, 'aaciShips');
+  assert.equal((await openApp().referenceStatus()).aaciShips.revision, 3);
+  assert.equal((await held.referenceStatus()).revision, 4);
+});
+
+test('AACI local load retries a missing file without blocking opening ASW or needing a network', async t => {
+  const { state, openApp, ui } = harness(t);
+  state.noBundleInfo = true;
+  assert(await ui.loadAaciShips());
+  state.noBundleInfo = false;
+  state.noAaci = true;
+  const index = aaciModule();
+  const app = openApp(undefined, index);
+  assert.equal(await app.loadAaciShips(), false);
+  assert.equal(index.aaciShipsReady(), false);
+  assert.equal((await app.referenceStatus()).aaciShips.source, '不可用');
+  assert((await app.loadOpeningAsw()).unconditional.has(141));
+  state.noAaci = false;
+  assert(await app.loadAaciShips());
+  assert(index.inAaciGroup('AKIZUKI_CLASS', 963));
+  assert.equal(state.requests.length, 0);
+});
+
+test('AACI capability, size, integrity and membership failures keep the last good table', async t => {
+  const { ui, state, dir, openApp } = harness(t);
+  state.release = aaciRelease(2);
+  const first = state.release.aaciHash;
+  await ui.checkReferenceNow();
+  for (const release of [
+    aaciRelease(3, undefined, g => g.objects.ships.bytes = 65537),
+    aaciRelease(4, undefined, g => g.requires = ['aaciShips.v2']),
+    aaciRelease(5, undefined, g => g.sourceVersion = '123'),
+    aaciRelease(6, d => d.groups.AKIZUKI_48.push(99990)),
+    aaciRelease(7, d => d.groups.KITAKAMI_K3.push(1031)),
+    aaciRelease(8, d => delete d.groups.TENRYU_EXTRA),
+    aaciRelease(9, d => d.groups.MAYA_K2.push(428)),
+    aaciRelease(10, d => d.groups.KASUMI_16_EXTRA.push(-1)),
+  ]) {
+    state.release = release;
+    await ui.checkReferenceNow();
+    assert.equal(ui.referenceFailed(), true);
+    const status = await openApp().referenceStatus();
+    assert.equal(status.aaciShips.revision, 2);
+    assert.equal(status.revision, release.revision);
+  }
+  state.release = aaciRelease(11, d => d.version++);
+  state.badAaci = Buffer.alloc(state.release.aaci.length);
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).aaciShips.meta.pendingRevision, 11);
+  state.badAaci = null;
+  await ui.checkReferenceNow();
+  assert.equal((await ui.referenceStatus()).aaciShips.meta.previousRevision, 2);
+  const corrupt = hash => fs.writeFileSync(path.join(dir, 'aaciShips/objects', hash), 'bad');
+  corrupt(state.release.aaciHash);
+  assert.equal((await openApp().referenceStatus()).aaciShips.revision, 2);
+  corrupt(first);
+  assert.equal((await openApp().referenceStatus()).aaciShips.source, '随包');
+});
+
+function aswRelease(revision, edit = () => {}, editGroup = () => {}) {
+  const data = structuredClone(aswTable);
+  edit(data);
+  const asw = Buffer.from(JSON.stringify(data));
+  const aswHash = sha(asw);
+  const release = makeRelease(revision, 0, payload => {
+    const group = { schema: 1, requires: ['openingAsw.v1'], minVersionCode: version,
+      sourceVersion: String(data.version), objects: { rules: { bytes: asw.length, sha256: aswHash } } };
+    editGroup(group);
+    payload.groups.openingAsw = group;
+  });
+  return { ...release, asw, aswHash, revision };
+}
+
+test('opening ASW uses the same local index in both panels and switches only after restart', async t => {
+  const { state, ui, openApp } = harness(t);
+  state.release = makeRelease(1);
+  await automaticCheck(ui);
+  assert.equal((await ui.referenceStatus()).openingAsw.count, 47);
+  assert.equal((await ui.referenceStatus()).openingAsw.source, '随包');
+  const add = d => { d.version++; d.ships.unconditional.push(9001); d.equipment.ka.push(9002); };
+  state.release = aswRelease(2, add);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.match(ui.referenceFeedback(), /先制反潜名单/);
+  assert.equal(state.requests.length, 4);
+  // A late first consumer must not see a download from this session.
+  const [first, second] = await Promise.all([ui.loadOpeningAsw(), ui.loadOpeningAsw()]);
+  assert.equal(first, second);
+  assert.equal(first.unconditional.has(9001), false);
+  assert.equal((await ui.referenceStatus()).openingAsw.next, 'Beta r2');
+  const app = openApp();
+  const updated = await app.loadOpeningAsw();
+  assert(updated.unconditional.has(9001) && updated.ka.has(9002));
+  const status = await app.referenceStatus();
+  assert.equal(status.openingAsw.count, 48);
+  assert.equal(status.openingAsw.version, '2');
+  assert.equal(status.equipment.source, '随包');
+  state.release = aswRelease(3, add);
+  await app.checkReferenceNow();
+  assert.equal(state.requests.length, 5);
+  assert.equal((await app.referenceStatus()).openingAsw.next, '');
+  await app.rollbackReference(3, 0, 'openingAsw');
+  assert.equal((await app.referenceStatus()).openingAsw.next, '随包');
+  assert.equal((await app.loadOpeningAsw()), updated);
+  state.release = null;
+  const held = openApp();
+  assert.equal((await held.loadOpeningAsw()).unconditional.has(9001), false);
+  assert.equal((await held.referenceStatus()).openingAsw.meta.skippedRevision, 3);
+  await held.resumeReference(3, 'openingAsw');
+  assert.equal((await held.referenceStatus()).openingAsw.next, 'Beta r3');
+  assert.equal((await openApp().loadOpeningAsw()).unconditional.has(9001), true);
+  assert.equal(state.requests.length, 5);
+  state.release = aswRelease(4);
+  await held.checkReferenceNow();
+  await held.rollbackReference(4, 3, 'openingAsw');
+  assert.equal((await openApp().referenceStatus()).openingAsw.revision, 3);
+  assert.equal((await held.referenceStatus()).revision, 4);
+});
+
+test('opening ASW startup does not depend on networking or the settings manager', async t => {
+  const { ui, state, openApp } = harness(t);
+  state.noBundleInfo = true;
+  assert((await ui.loadOpeningAsw()).unconditional.has(141));
+  state.noBundleInfo = false;
+  state.noAsw = true;
+  const missing = openApp();
+  assert.equal(await missing.loadOpeningAsw(), null);
+  const status = await missing.referenceStatus();
+  assert.equal(status.openingAsw.source, '不可用');
+  assert.equal(status.equipment.source, '随包');
+  state.noAsw = false;
+  assert((await missing.loadOpeningAsw()).unconditional.has(141));
+  assert.equal(state.requests.length, 0);
+});
+
+test('invalid ASW lists, capability mismatches and corrupt objects cannot overwrite a good snapshot', async t => {
+  const { ui, state, dir, openApp } = harness(t);
+  state.release = aswRelease(2);
+  const first = state.release.aswHash;
+  await ui.checkReferenceNow();
+  for (const release of [
+    aswRelease(3, undefined, g => g.objects.rules.bytes = 65537),
+    aswRelease(4, undefined, g => g.requires = ['openingAsw.v2']),
+    aswRelease(5, undefined, g => g.sourceVersion = '456'),
+    aswRelease(6, d => d.ships.unconditional.push(141)),
+    aswRelease(7, d => d.ships.lightCarrierExcluded.push(380)),
+    aswRelease(8, d => d.ships.requireEmbarkedAttackAsw.push(12345)),
+    aswRelease(9, d => d.equipment.ka.push(326)),
+    aswRelease(10, d => delete d.ships.rotorCount),
+    aswRelease(11, d => d.ships.standardExtra.push(-1)),
+    aswRelease(12, d => d.threshold = 1),
+  ]) {
+    state.release = release;
+    await ui.checkReferenceNow();
+    assert.equal(ui.referenceFailed(), true);
+    const status = await openApp().referenceStatus();
+    assert.equal(status.openingAsw.revision, 2);
+    assert.equal(status.revision, release.revision);
+  }
+  state.release = aswRelease(13, d => d.version++);
+  state.badAsw = Buffer.alloc(state.release.asw.length);
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).openingAsw.meta.pendingRevision, 13);
+  state.badAsw = null;
+  await ui.checkReferenceNow();
+  assert.equal((await ui.referenceStatus()).openingAsw.meta.previousRevision, 2);
+  const corrupt = hash => fs.writeFileSync(path.join(dir, 'openingAsw/objects', hash), 'bad');
+  corrupt(state.release.aswHash);
+  assert.equal((await openApp().referenceStatus()).openingAsw.revision, 2);
+  corrupt(first);
+  assert.equal((await openApp().referenceStatus()).openingAsw.source, '随包');
+});
+
+function displayRelease(revision, edit = () => {}, editGroup = () => {}) {
+  const data = structuredClone(displayTable);
+  edit(data);
+  const display = Buffer.from(JSON.stringify(data));
+  const displayHash = sha(display);
+  const release = makeRelease(revision, 0, payload => {
+    const group = { schema: 1, requires: ['equipmentDisplay.v1'], minVersionCode: version,
+      sourceVersion: String(data.version), objects: { groups: { bytes: display.length, sha256: displayHash } } };
+    editGroup(group);
+    payload.groups.equipmentDisplay = group;
+  });
+  return { ...release, display, displayHash, revision };
+}
+
+test('display labels work offline even when bundle metadata is unavailable', async t => {
+  const { ui, state } = harness(t);
+  state.noBundleInfo = true;
+  const groups = await ui.loadEquipmentGroups();
+  assert.equal(groups.label('i-1'), '小口径主炮');
+  assert.equal(state.requests.length, 0);
+});
+
+test('an unreadable packaged display table leaves other settings and text-only filters usable', async t => {
+  const { ui, state } = harness(t);
+  state.noDisplay = true;
+  const empty = await ui.loadEquipmentGroups();
+  assert.equal(empty.inventoryKey(1), 'other');
+  assert.equal(empty.label(empty.remodelKey(1)), '图标1');
+  const status = await ui.referenceStatus();
+  assert.equal(status.equipmentDisplay.source, '不可用');
+  assert.equal(status.equipment.source, '随包');
+  state.release = displayRelease(2);
+  await ui.checkReferenceNow();
+  const remote = await ui.loadEquipmentGroups();
+  assert.equal(remote.label('i-1'), '小口径主炮');
+  assert.equal(remote.chipIcon('i-1'), 0);
+  await ui.rollbackReference(2, 0, 'equipmentDisplay');
+  assert.equal(ui.referenceFailed(), true);
+  assert.equal((await ui.referenceStatus()).equipmentDisplay.revision, 2);
+});
+
+test('display changes apply on page reopen and support independent rollback and offline resume', async t => {
+  const { ui, state, openApp } = harness(t);
+  state.release = makeRelease(1);
+  await ui.checkReferenceNow();
+  const original = await ui.loadEquipmentGroups();
+  assert.equal((await ui.referenceStatus()).equipmentDisplay.source, '随包');
+  const edit = data => {
+    data.version++;
+    data.groups[0].label = '新名称';
+    data.groups.reverse();
+    data.groups.unshift({ icon: 61, label: '新分组' });
+  };
+  state.release = displayRelease(2, edit);
+  await ui.checkReferenceNow();
+  assert.equal(ui.referenceFailed(), false);
+  assert.match(ui.referenceFeedback(), /装备显示分组已更新/);
+  assert.equal(state.requests.length, 4);
+  const next = await ui.loadEquipmentGroups();
+  assert.equal(original.label('i-1'), '小口径主炮');
+  assert.equal(original.inventoryKey(61), 'other');
+  assert.equal(next.label('i-1'), '新名称');
+  assert.equal(next.inventoryKey(61), 'i-61');
+  assert.equal(next.chipIcon('i-61'), 0);
+  assert.deepEqual(Array.from(next.visible(new Set(['i-1', 'i-2', 'i-61']))), ['i-61', 'i-2', 'i-1']);
+  const status = await ui.referenceStatus();
+  assert.equal(status.equipmentDisplay.count, 60);
+  assert.equal(status.equipmentDisplay.version, '2');
+  assert.equal(status.equipment.source, '随包');
+  state.release = displayRelease(3, edit);
+  await ui.checkReferenceNow();
+  assert.equal(state.requests.length, 5);
+  assert.doesNotMatch(ui.referenceFeedback(), /装备显示分组已更新/);
+  await ui.rollbackReference(3, 0, 'equipmentDisplay');
+  assert.equal((await ui.loadEquipmentGroups()).label('i-1'), '小口径主炮');
+  assert.equal(next.label('i-1'), '新名称');
+  state.release = null;
+  const offline = openApp();
+  assert.equal((await offline.referenceStatus()).equipmentDisplay.meta.skippedRevision, 3);
+  await offline.resumeReference(3, 'equipmentDisplay');
+  assert.equal((await offline.loadEquipmentGroups()).label('i-1'), '新名称');
+  assert.equal(state.requests.length, 5);
+  state.release = displayRelease(4);
+  await offline.checkReferenceNow();
+  await offline.rollbackReference(4, 3, 'equipmentDisplay');
+  assert.equal((await openApp().loadEquipmentGroups()).label('i-1'), '新名称');
+  assert.equal((await offline.referenceStatus()).revision, 4);
+});
+
+test('bad display data cannot replace the last good table or block remodel updates', async t => {
+  const { ui, state, dir, openApp } = harness(t);
+  state.release = displayRelease(2);
+  const first = state.release.displayHash;
+  await ui.checkReferenceNow();
+  for (const release of [
+    displayRelease(3, undefined, g => g.objects.groups.bytes = 32769),
+    displayRelease(4, undefined, g => g.requires = ['equipment.v1']),
+    displayRelease(5, undefined, g => g.sourceVersion = '99'),
+    displayRelease(6, d => d.groups.push(d.groups[0])),
+    displayRelease(7, d => d.groups[0].icon = -1),
+    displayRelease(8, d => d.groups[0].label = ' '),
+    displayRelease(9, d => d.groups[0].path = 'external.svg'),
+  ]) {
+    state.release = release;
+    await ui.checkReferenceNow();
+    assert.equal(ui.referenceFailed(), true);
+    const status = await openApp().referenceStatus();
+    assert.equal(status.equipmentDisplay.revision, 2);
+    assert.equal(status.revision, release.revision);
+  }
+  state.release = displayRelease(10, d => d.version++);
+  state.badDisplay = Buffer.from('truncated');
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).equipmentDisplay.meta.pendingRevision, 10);
+  state.badDisplay = null;
+  await ui.checkReferenceNow();
+  assert.equal((await ui.referenceStatus()).equipmentDisplay.meta.previousRevision, 2);
+  const corrupt = hash => fs.writeFileSync(path.join(dir, 'equipmentDisplay/objects', hash), 'bad');
+  corrupt(state.release.displayHash);
+  assert.equal((await openApp().referenceStatus()).equipmentDisplay.revision, 2);
+  corrupt(first);
+  assert.equal((await openApp().referenceStatus()).equipmentDisplay.source, '随包');
 });
 
 function equipmentRelease(revision, edit = () => {}, editGroup = () => {}) {
@@ -1465,26 +2356,90 @@ if (process.env.KH_RESOURCE_REPO) {
   test('the resource project produces a beta payload this client can install', async t => {
     const fromRepo = name => import(require('node:url').pathToFileURL(
       path.resolve(process.env.KH_RESOURCE_REPO, 'scripts', name + '.mjs')).href);
-    const { makePayload } = await fromRepo('manifest');
+    const { makeGroupPayload } = await fromRepo('manifest');
     const quests = await (await fromRepo('quests')).readQuests();
     const data = await (await fromRepo('remodel')).readRemodel();
     const equipment = await (await fromRepo('equipment')).readEquipment();
     const missions = await (await fromRepo('expeditions')).readExpeditions();
     const routes = await (await fromRepo('routes')).readRoutes();
-    const { objects: [bytes, tables, rules, expeditions, atlas], payload } =
-      makePayload(data, 'beta', 2, Date.now(), quests, equipment, missions, routes);
+    const displayData = await (await fromRepo('equipment')).readEquipmentDisplay();
+    const aswData = await (await fromRepo('opening-asw')).readOpeningAsw();
+    const aaciData = await (await fromRepo('aaci-ships')).readAaciShips();
+    const parameterData = await (await fromRepo('aaci-parameters')).readAaciParameters();
+    const specialData = await (await fromRepo('special-attacks')).readSpecialAttacks();
+    const tpData = await (await fromRepo('transport-points')).readTransportPoints();
+    const losData = await (await fromRepo('los-branches')).readLoSBranches();
+    const { objects: [bytes, tables, rules, expeditions, atlas, display, asw, aaci, parameters, eligibility, branches, points], payload } =
+      makeGroupPayload(data, 'beta', 2, Date.now(), { quests, equipment, expeditions: missions, routes,
+        equipmentDisplay: displayData, openingAsw: aswData, aaciShips: aaciData, aaciParameters: parameterData,
+        specialAttacks: specialData, losBranches: losData, transportPoints: tpData });
     const { state, ui, openApp } = harness(t);
     state.release = { bytes, hash: sha(bytes), tables, questHash: sha(tables), rules, equipmentHash: sha(rules),
       expeditions, expeditionHash: sha(expeditions),
       atlas, routeHash: sha(atlas),
+      display, displayHash: sha(display),
+      asw, aswHash: sha(asw),
+      aaci, aaciHash: sha(aaci),
+      parameters, parameterHash: sha(parameters),
+      eligibility, specialHash: sha(eligibility),
+      branches, losHash: sha(branches),
+      points, tpHash: sha(points),
       envelope: Buffer.from(JSON.stringify({
       keyId: 'beta-bd64ce495cc35418', payloadBase64: payload.toString('base64'),
       signatureBase64: crypto.sign('sha256', payload, keys.privateKey).toString('base64'),
     })) };
     await ui.checkReferenceNow();
     assert.equal(ui.referenceFailed(), false);
-    assert.equal(state.requests.length, 6);
-    const app = openApp();
+    assert.equal(state.requests.length, 13);
+    const aaciIndex = aaciModule();
+    const params = parameterModule();
+    const special = specialModule();
+    const los = losModule();
+    const tp = tpModule();
+    const app = openApp(undefined, aaciIndex, params, special, los, tp);
+    assert.equal((await app.referenceStatus()).transportPoints.revision, 2);
+    assert(await app.loadTransportPoints());
+    for (const row of tpData.shipTypes) assert.equal(tp.getShipTypeTP(row.id), row.tp);
+    for (const row of tpData.shipBonuses) assert.equal(tp.getSpecialShipTP(row.id), row.tp);
+    for (const { kind, tp: value, types, ids } of tpData.equipment) {
+      for (const id of ids) assert.deepEqual({ ...tp.transportItem(id) }, { kind, tp: value });
+      for (const type of types) assert.deepEqual({ ...tp.transportItem(0, type) }, { kind, tp: value });
+    }
+    assert.equal((await app.referenceStatus()).losBranches.revision, 2);
+    assert(await app.loadLoSBranches());
+    for (const row of losData.branches) {
+      assert.deepEqual({ ...los.getLoSBranch(row.mapId + '/' + row.node) }, row);
+    }
+    assert.equal((await app.referenceStatus()).specialAttacks.revision, 2);
+    assert(await app.loadSpecialAttacks());
+    for (const [type, ids] of Object.entries(specialData.flagships)) {
+      assert.deepEqual([...special.SPECIAL_ATTACK_FLAGSHIP_IDS[type]], ids);
+      for (const [i, spec] of specialData.partners[type].entries()) {
+        const row = special.SPECIAL_ATTACK_PARTNER_SPECS[type][i];
+        assert.equal(row.fleetIndex, spec.fleetIndex);
+        assert.deepEqual(row.validMasterIds && [...row.validMasterIds],
+          spec.validMasterIds === 'flagships' ? ids : spec.validMasterIds);
+      }
+    }
+    assert.equal((await app.referenceStatus()).aaciShips.revision, 2);
+    assert.equal((await app.referenceStatus()).aaciParameters.revision, 2);
+    assert(await app.loadAaciData());
+    for (const row of parameterData.types) {
+      const { shipRestriction, ...fields } = params.getAaciInfo(row.id);
+      assert.equal(typeof shipRestriction, 'string');
+      assert.deepEqual(fields, row);
+    }
+    for (const [key, ids] of Object.entries(aaciData.groups)) {
+      for (const id of ids) assert(aaciIndex.inAaciGroup(key, id));
+    }
+    assert.equal((await app.referenceStatus()).openingAsw.revision, 2);
+    const aswIndex = await app.loadOpeningAsw();
+    for (const [key, ids] of Object.entries({ ...aswData.ships, ...aswData.equipment })) {
+      assert.deepEqual(Array.from(aswIndex[key]), ids);
+    }
+    assert.equal((await app.referenceStatus()).equipmentDisplay.revision, 2);
+    const groups = await app.loadEquipmentGroups();
+    for (const { icon, label } of displayData.groups) assert.equal(groups.label(groups.inventoryKey(icon)), label);
     assert.equal((await app.referenceStatus()).quests.revision, 2);
     assert.equal((await app.referenceStatus()).routes.revision, 2);
     assert.equal(JSON.stringify(await app.loadRoutes()), atlas.toString());

@@ -2,6 +2,13 @@ import { ImprovementFile, parseRemodel, positive } from '../../domain/models/rem
 import { decodeBase64, encode, sha256, utf8, verifyP256 } from '../../infra/referenceData';
 import { QuestTables, validateQuestTables } from '../quests/tables';
 import { EquipmentRules, validateEquipment } from '../panel/equipmentRules';
+import { EquipmentDisplayTable, MAX_EQUIPMENT_DISPLAY, validateEquipmentDisplay } from '../panel/equipmentDisplayRules';
+import { MAX_OPENING_ASW, OpeningAswTable, validateOpeningAsw } from '../panel/openingAswRules';
+import { AaciShipTable, MAX_AACI_SHIPS, validateAaciShips } from '../calc/aaci/shipRules';
+import { AaciParameterTable, MAX_AACI_PARAMETERS, validateAaciParameters } from '../calc/aaci/parameterRules';
+import { SpecialAttackTable, MAX_SPECIAL_ATTACKS, validateSpecialAttacks } from '../calc/rate/specialAttackRules';
+import { LoSBranchTable, MAX_LOS_BRANCHES, validateLoSBranches } from '../calc/los/branchRules';
+import { TransportTable, MAX_TRANSPORT_POINTS, validateTransportPoints } from '../calc/transport/transportRules';
 import { ExpeditionTable, validateExpeditions } from '../expedition/expeditionRules';
 import type { RouteAtlas } from '../routePrediction/model';
 import { ROUTE_TOPOLOGY, routeTopologyText, validateRouteData } from '../routePrediction/atlasRules';
@@ -14,12 +21,22 @@ const MAX_OBJECT = 4 * 1024 * 1024;
 const MAX_EQUIPMENT = 128 * 1024;
 const MAX_EXPEDITIONS = 512 * 1024;
 const LIMITS: Record<string, number> = {
+  equipmentDisplay: MAX_EQUIPMENT_DISPLAY, openingAsw: MAX_OPENING_ASW, aaciShips: MAX_AACI_SHIPS,
+  aaciParameters: MAX_AACI_PARAMETERS,
+  specialAttacks: MAX_SPECIAL_ATTACKS,
+  losBranches: MAX_LOS_BRANCHES,
+  transportPoints: MAX_TRANSPORT_POINTS,
   equipment: MAX_EQUIPMENT, expeditions: MAX_EXPEDITIONS, routes: 1024 * 1024, avatars: MAX_AVATAR_INDEX,
 };
-export type GroupName = 'remodel' | 'quests' | 'equipment' | 'expeditions' | 'routes' | 'avatars';
+export type GroupName = 'remodel' | 'quests' | 'equipment' | 'equipmentDisplay' | 'expeditions' | 'routes' |
+  'avatars' | 'openingAsw' | 'aaciShips' | 'aaciParameters' | 'specialAttacks' | 'losBranches' | 'transportPoints';
 const OBJECT_NAMES: Record<string, string> = {
   remodel: 'improvement', quests: 'tables', equipment: 'classification', expeditions: 'requirements', routes: 'atlas',
-  avatars: 'index',
+  avatars: 'index', equipmentDisplay: 'groups', openingAsw: 'rules', aaciShips: 'ships',
+  aaciParameters: 'parameters',
+  specialAttacks: 'eligibility',
+  losBranches: 'branches',
+  transportPoints: 'points',
 };
 // SPKI DER from the private resource project's keys/beta.spki.base64, never from the download site.
 const PUBLIC_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERJnnex2J6YYSTij6wRKie3zMrXM0GujOct45dMGMI9PGgDIcKs6iEoNhcPqEE7BSMOX+nfNhRbbV1lT1rGwTQg==';
@@ -50,6 +67,13 @@ interface Groups {
   remodel: Group;
   quests?: Group;
   equipment?: Group;
+  equipmentDisplay?: Group;
+  openingAsw?: Group;
+  aaciShips?: Group;
+  aaciParameters?: Group;
+  specialAttacks?: Group;
+  losBranches?: Group;
+  transportPoints?: Group;
   expeditions?: Group;
   routes?: Group;
   avatars?: Group;
@@ -150,6 +174,48 @@ export async function verifyEquipment(record: Manifest, bytes: Uint8Array): Prom
   const rules = validateEquipment(JSON.parse(await verifiedText(record, bytes)) as EquipmentRules);
   if (String(rules.version) !== record.sourceDate) throw new Error('Unexpected equipment version');
   return rules;
+}
+
+export async function verifyEquipmentDisplay(record: Manifest, bytes: Uint8Array): Promise<EquipmentDisplayTable> {
+  const table = validateEquipmentDisplay(JSON.parse(await verifiedText(record, bytes)) as EquipmentDisplayTable);
+  if (String(table.version) !== record.sourceDate) throw new Error('Unexpected equipment display version');
+  return table;
+}
+
+export async function verifyOpeningAsw(record: Manifest, bytes: Uint8Array): Promise<OpeningAswTable> {
+  const table = validateOpeningAsw(JSON.parse(await verifiedText(record, bytes)) as OpeningAswTable);
+  if (String(table.version) !== record.sourceDate) throw new Error('Unexpected opening ASW version');
+  return table;
+}
+
+export async function verifyAaciShips(record: Manifest, bytes: Uint8Array): Promise<AaciShipTable> {
+  const table = validateAaciShips(JSON.parse(await verifiedText(record, bytes)) as AaciShipTable);
+  if (String(table.version) !== record.sourceDate) throw new Error('Unexpected AACI ship version');
+  return table;
+}
+
+export async function verifyAaciParameters(record: Manifest, bytes: Uint8Array): Promise<AaciParameterTable> {
+  const table = validateAaciParameters(JSON.parse(await verifiedText(record, bytes)) as AaciParameterTable);
+  if (String(table.version) !== record.sourceDate) throw new Error('Unexpected AACI parameter version');
+  return table;
+}
+
+export async function verifySpecialAttacks(record: Manifest, bytes: Uint8Array): Promise<SpecialAttackTable> {
+  const table = validateSpecialAttacks(JSON.parse(await verifiedText(record, bytes)) as SpecialAttackTable);
+  if (String(table.version) !== record.sourceDate) throw new Error('Unexpected special attack version');
+  return table;
+}
+
+export async function verifyLoSBranches(record: Manifest, bytes: Uint8Array): Promise<LoSBranchTable> {
+  const table = validateLoSBranches(JSON.parse(await verifiedText(record, bytes)) as LoSBranchTable);
+  if (String(table.version) !== record.sourceDate) throw new Error('Unexpected LoS branch version');
+  return table;
+}
+
+export async function verifyTransportPoints(record: Manifest, bytes: Uint8Array): Promise<TransportTable> {
+  const table = validateTransportPoints(JSON.parse(await verifiedText(record, bytes)) as TransportTable);
+  if (String(table.version) !== record.sourceDate) throw new Error('Unexpected transport version');
+  return table;
 }
 
 export async function verifyExpeditions(record: Manifest, bytes: Uint8Array): Promise<ExpeditionTable> {

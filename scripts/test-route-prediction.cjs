@@ -7,15 +7,15 @@ const ts = require(process.argv[2] || 'typescript');
 const root = path.resolve(__dirname, '../entry/src/main');
 const modules = new Map();
 
-function load(name) {
-  if (modules.has(name)) return modules.get(name);
+function load(name, cache = modules) {
+  if (cache.has(name)) return cache.get(name);
   const source = fs.readFileSync(name + '.ts', 'utf8');
   const js = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, esModuleInterop: false },
   }).outputText;
   const mod = { exports: {} };
-  modules.set(name, mod.exports);
-  new Function('require', 'module', 'exports', js)(id => load(path.resolve(path.dirname(name), id)), mod, mod.exports);
+  cache.set(name, mod.exports);
+  new Function('require', 'module', 'exports', js)(id => load(path.resolve(path.dirname(name), id), cache), mod, mod.exports);
   return mod.exports;
 }
 
@@ -26,12 +26,147 @@ const { RouteFleet } = load(path.join(routes, 'fleet'));
 const { ShipType } = load(path.join(root, 'ets/domain/models/enums/ship_type'));
 const atlas = JSON.parse(fs.readFileSync(path.join(root, 'resources/rawfile/data/routes.json'), 'utf8'));
 const map = id => atlas.maps.find(m => m.id === id);
+const losPath = path.join(root, 'ets/features/calc/los');
+const losTypes = load(path.join(losPath, 'los_types'));
+const losCalc = load(path.join(losPath, 'los_calculator'));
+const { installLoSBranches } = load(path.join(losPath, 'branchIndex'));
+const bundledLoS = require('../entry/src/main/resources/rawfile/data/los_branches.json');
+installLoSBranches(bundledLoS);
 
 function fleet(types, speed = 10, scores = [40, 80, 100, 120]) {
   return new RouteFleet(types.split(' ').map(type => ({
     type: ShipType[type], name: type, speed, equipment: [],
   })), scores);
 }
+
+function replayLoSBranches() {
+  const hash = require('node:crypto').createHash('sha256');
+  const record = value => hash.update(JSON.stringify(value));
+  const rules = { 1: 'home', 2: 'islands', 3: 'north', 5: 'south', 6: 'central', 7: 'southwest' };
+  const keys = ['1-6/M', '2-5/I', '3-5/G', '5-2/F', '5-5/O', '5-5/P',
+    '6-1/G', '6-1/H', '6-2/I', '6-3/H', '6-5/G', '7-2/I'];
+  const main = { totalBaseLoS: 36, totalEquipLoS: 12.75, sizeAdjustment: 2 };
+  const escort = { totalBaseLoS: 29.5, totalEquipLoS: 8, sizeAdjustment: 0 };
+  let calculations = 0, decisions = 0;
+  for (const key of [...keys, '9-9/Z']) {
+    const [id, node] = key.split('/');
+    record([losTypes.getBranchCoefficient(id, node), losTypes.usesReducedHQCoefficient(id, node)]);
+    for (const level of [1, 79, 80, 99, 120]) for (const second of [undefined, escort]) {
+      const r = losCalc.calcLoSForMapNode(main, id, node, level, second);
+      record([r.losScore, r.branchCoefficient, r.hqPenaltyCoefficient, r.hqLevelPenalty,
+        r.branchPointInfo?.requiredLoS, r.meetsRequirement]);
+      calculations++;
+    }
+    if (!map(id)) continue;
+    const handler = rules[id[0]];
+    const decide = load(path.join(routes, 'rules', handler))[handler];
+    record(branchGuide(id, 1, map(id).nodes.find(n => n.id === node), map(id).edges.filter(e => e.from === node)));
+    for (const types of ['CL CA DD DD DD DD', 'AS SS SS SS DD DD', 'SS SS SS CL DD DD', 'BB BB CV CV CV DD']) {
+      const ships = fleet(types).ships;
+      for (const adjust of [-2, 0, 6]) for (const gate of [12, 16, 20, 23, 25, 28, 30, 31, 33, 34, 35, 36, 38,
+        40, 50, 63, 66, 69, 70, 73, 80]) for (const delta of [-0.001, 0, 0.001]) {
+        const scores = [1, 2, 3, 4].map(n => gate + delta + (n - losTypes.getBranchCoefficient(id, node)) * 7);
+        const f = new RouteFleet(ships, scores, adjust);
+        record(handler === 'south' ? decide(key, f, [], 1) : decide(key, f, 1));
+        decisions++;
+      }
+    }
+  }
+  return { calculations, decisions, digest: hash.digest('hex') };
+}
+
+test('the bundled LoS table preserves pre-D6 calculator results, route decisions and guide text', () => {
+  // Captured before replacing the 12 original calculator rows and their separate route rules.
+  assert.deepEqual(replayLoSBranches(), { calculations: 130, decisions: 9072,
+    digest: 'a789025970fced2cbf6a3981ece89104c6aadf98399d30b222a395757260a81c' });
+  assert.equal(losTypes.REDUCED_HQ_COEFFICIENT_NODES.size, 5);
+  assert.equal(losTypes.BRANCH_POINT_COEFFICIENTS.length, 12);
+  assert.equal(losTypes.getBranchPointInfo('6-1', 'H').requiredLoS, undefined);
+});
+
+test('missing LoS data preserves the atlas and marks affected forks unknown until a local retry', async () => {
+  const fresh = new Map();
+  const base = path.join(root, 'ets/features');
+  const types = load(path.join(losPath, 'los_types'), fresh);
+  const calculator = load(path.join(losPath, 'los_calculator'), fresh);
+  fresh.set(path.join(base, 'calc'), { ...types, ...calculator });
+  fresh.set(path.join(base, 'state'), { getDeck: () => ({ shipUids: [1] }), getShip: () =>
+    ({ masterId: 1, slotCount: 0, scoutCur: 36 }), getGameState: () => ({ getState: () => ({}) }) });
+  const { calcFleetLoSForNode } = load(path.join(losPath, 'los_services'), fresh);
+  const { predictRoute } = load(path.join(routes, 'predict'), fresh);
+  const { branchGuide } = load(path.join(routes, 'rules/guide'), fresh);
+  const f = fleet('CV CVL CL DD DD DD', 10, [34, 0, 0, 0]);
+  const branch = () => predictRoute(map('2-5'), f).edges.filter(e => e.from === 'I');
+  const edges = branch();
+  assert.equal(edges.length, 2);
+  assert(edges.every(edge => edge.probability === null));
+  assert.match(branchGuide('2-5', 1, { id: 'I' }, edges), /不可用/);
+  assert.equal(await calcFleetLoSForNode(1, '5-2', 'F', 80, new Set()), null);
+  assert.equal((await calcFleetLoSForNode(1, '9-9', 'Z', 80, new Set())).branchCoefficient, 1);
+  load(path.join(losPath, 'branchIndex'), fresh).installLoSBranches(bundledLoS);
+  assert.equal(branch().find(e => e.to === 'O').probability, 1);
+  assert.match(branchGuide('2-5', 1, { id: 'I' }, edges), /≥34/);
+  assert.equal((await calcFleetLoSForNode(1, '5-2', 'F', 80, new Set())).branchCoefficient, 2);
+});
+
+test('a table can change coefficient, HQ scale, threshold and split for one node together', t => {
+  t.after(() => installLoSBranches(bundledLoS));
+  const next = structuredClone(bundledLoS);
+  const row = next.branches.find(b => b.mapId === '2-5');
+  Object.assign(row, { coefficient: 2, hqCoefficient: 0.35, low: 40, high: 50, splitAt: 45 });
+  installLoSBranches(next);
+  assert(losTypes.usesReducedHQCoefficient('2-5', 'I'));
+  assert(losTypes.REDUCED_HQ_COEFFICIENT_NODES.has('2-5-I'));
+  const props = { totalBaseLoS: 36, totalEquipLoS: 31, sizeAdjustment: 0 };
+  const r = losCalc.calcLoSForMapNode(props, '2-5', 'I', 120);
+  assert.equal(r.losScore, 56);
+  assert.equal(r.branchPointInfo.requiredLoS, 56);
+  assert.equal(r.meetsRequirement, true);
+  const escort = { totalBaseLoS: 48, totalEquipLoS: 0, sizeAdjustment: 0 };
+  const combined = losCalc.calcLoSForMapNode(props, '2-5', 'I', 120, escort);
+  assert.equal(combined.losScore, 62);
+  assert.equal(combined.branchPointInfo.requiredLoS, 62);
+  assert.equal(combined.meetsRequirement, true);
+  assert.equal(losTypes.getBranchPointInfo('2-5', 'I').requiredLoS, 56);
+  assert.equal(losCalc.calcLoSForMapNode({ ...props, totalEquipLoS: 30.99 }, '2-5', 'I', 120).meetsRequirement, false);
+  const ships = fleet('CV CVL CL DD DD DD').ships;
+  for (const [score, chance] of [[39.999, 0], [40, 0.35], [44.999, 0.35], [45, 0.65], [49.999, 0.65], [50, 1]]) {
+    const f = new RouteFleet(ships, [0, score + 2, 0, 0], -2);
+    const r = predictRoute(map('2-5'), f);
+    assert.equal(r.edges.find(e => e.from === 'I' && e.to === 'O').probability, chance);
+    const text = branchGuide('2-5', 1, r.nodes.find(n => n.id === 'I'), r.edges.filter(e => e.from === 'I'));
+    assert.match(text, /修正索敌×2＜40 → H，≥50 → O/);
+    assert.match(text, /40 至不足 45 时 35% 去 O，45 至不足 50 时 65% 去 O/);
+  }
+  row.coefficient = 4;
+  next.branches.at(-1).high = -1;
+  assert.throws(() => installLoSBranches(next), /LoS branch/);
+  assert.equal(losTypes.getBranchCoefficient('2-5', 'I'), 2);
+  assert.equal(losTypes.getBranchCoefficient('2-5', 'J'), 1);
+});
+
+test('6-1/H keeps separate tender and non-tender bands and 5-2/F still checks the fleet', t => {
+  t.after(() => installLoSBranches(bundledLoS));
+  const next = structuredClone(bundledLoS);
+  const tender = next.branches.find(b => b.mapId === '6-1' && b.node === 'H');
+  Object.assign(tender, { coefficient: 2, low: 30, high: 35, withoutTenderHigh: 46 });
+  Object.assign(next.branches.find(b => b.mapId === '5-2'), { coefficient: 1, low: 10, high: 20 });
+  installLoSBranches(next);
+  const { central } = load(path.join(routes, 'rules/central'));
+  const { south } = load(path.join(routes, 'rules/south'));
+  const options = (types, score) => central('6-1/H', fleet(types, 10, [0, score, 0, 0])).options.map(o => o.to);
+  assert.deepEqual(options('AS SS SS SS', 35), ['K']);
+  assert.deepEqual(options('CL SS SS SS', 35), ['J', 'K']);
+  assert.deepEqual(options('CL SS SS SS', 46), ['K']);
+  assert.deepEqual(options('CL SS SS SS', 30), ['E', 'J', 'K']);
+  assert.deepEqual(options('CL SS SS SS', 29.999), ['E']);
+  assert.match(branchGuide('6-1', 1, { id: 'H' }, [{}, {}]), /索敌×2＜30.*35.*46/);
+  const run = (types, score) => south('5-2/F', fleet(types, 10, [score, 100, 100, 100]), [], 1).options.map(o => o.to);
+  assert.deepEqual(run('CL DD DD DD', 9.999), ['H']);
+  assert.deepEqual(run('CL DD DD DD', 10), ['H', 'O']);
+  assert.deepEqual(run('CL DD DD DD', 20), ['O']);
+  assert.deepEqual(run('BB BB BB CV CV', 20), ['I']);
+});
 
 test('1-1 first fleet size changes both branch and complete route probabilities', () => {
   const solo = predictRoute(map('1-1'), fleet('DD'));
@@ -104,6 +239,7 @@ function overlayHost(overrides = {}) {
   const js = ts.transpileModule(definition, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
   const data = { ...load(path.join(routes, 'display')), predictRoute, branchGuide,
     loadRoutes: async () => structuredClone(atlas),
+    loadLoSBranches: async () => true,
     Scroller: class {}, getGameServerUrl: () => null, getCombinedFleetType: () => 0,
     getActiveUserKey: () => 'default', kvGetString: async () => '', kvSet: async () => {},
     firstFleet: async () => null, getMapGauges: () => [{mapId: 56, gaugeNum: 3}],
@@ -121,6 +257,20 @@ async function openOverlay(Overlay = overlayHost()) {
   assert.equal(page.error, '');
   return page;
 }
+
+test('the route page waits for the local LoS table before applying the saved map', async () => {
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  const page = new (overlayHost({ loadLoSBranches: () => wait, kvGetString: async () => '2-5' }))();
+  page.unsubscribe = () => {};
+  const loading = page.load();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.current, null);
+  release(true);
+  await loading;
+  assert.equal(page.current.id, '2-5');
+  page.aboutToDisappear();
+});
 
 test('only the last selected map is restored per account, with the current unlock stage', async () => {
   const saved = new Map();

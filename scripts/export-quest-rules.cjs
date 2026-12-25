@@ -5,6 +5,13 @@ const ts = require('typescript');
 // Keep the original quest CLI and the importer API.
 const validators = new Map([
   ['--equipment', 'features/panel/equipmentRules.ts'],
+  ['--equipment-display', 'features/panel/equipmentDisplayRules.ts'],
+  ['--opening-asw', 'features/panel/openingAswRules.ts'],
+  ['--aaci-ships', 'features/calc/aaci/shipRules.ts'],
+  ['--transport-points', 'features/calc/transport/transportRules.ts'],
+  ['--los-branches', 'features/calc/los/branchRules.ts'],
+  ['--special-attacks', 'features/calc/rate/specialAttackRules.ts'],
+  ['--aaci-parameters', 'features/calc/aaci/parameterRules.ts'],
   ['--expeditions', 'features/expedition/expeditionRules.ts'],
   ['--routes', 'features/routePrediction/atlasRules.ts'],
   ['--avatars', 'features/game/avatarIndex.ts'],

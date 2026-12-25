@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "branches": [
+    {
+      "mapId": "1-6",
+      "node": "M",
+      "coefficient": 3,
+      "hqCoefficient": 0.35,
+      "low": 28,
+      "high": 30
+    },
+    {
+      "mapId": "2-5",
+      "node": "I",
+      "coefficient": 1,
+      "hqCoefficient": 0.4,
+      "low": 31,
+      "high": 34,
+      "splitAt": 33
+    },
+    {
+      "mapId": "3-5",
+      "node": "G",
+      "coefficient": 4,
+      "hqCoefficient": 0.35,
+      "low": 23,
+      "high": 28
+    },
+    {
+      "mapId": "5-2",
+      "node": "F",
+      "coefficient": 2,
+      "hqCoefficient": 0.35,
+      "low": 63,
+      "high": 70
+    },
+    {
+      "mapId": "5-5",
+      "node": "O",
+      "coefficient": 2,
+      "hqCoefficient": 0.4,
+      "low": 63,
+      "high": 66
+    },
+    {
+      "mapId": "5-5",
+      "node": "P",
+      "coefficient": 2,
+      "hqCoefficient": 0.4,
+      "low": 73,
+      "high": 80
+    },
+    {
+      "mapId": "6-1",
+      "node": "G",
+      "coefficient": 4,
+      "hqCoefficient": 0.4,
+      "low": 12,
+      "high": 16
+    },
+    {
+      "mapId": "6-1",
+      "node": "H",
+      "coefficient": 4,
+      "hqCoefficient": 0.4,
+      "low": 20,
+      "high": 25,
+      "withoutTenderHigh": 36
+    },
+    {
+      "mapId": "6-2",
+      "node": "I",
+      "coefficient": 3,
+      "hqCoefficient": 0.35,
+      "low": 35,
+      "high": 40
+    },
+    {
+      "mapId": "6-3",
+      "node": "H",
+      "coefficient": 3,
+      "hqCoefficient": 0.35,
+      "low": 36,
+      "high": 38
+    },
+    {
+      "mapId": "6-5",
+      "node": "G",
+      "coefficient": 3,
+      "hqCoefficient": 0.4,
+      "low": 50,
+      "high": 50
+    },
+    {
+      "mapId": "7-2",
+      "node": "I",
+      "coefficient": 4,
+      "hqCoefficient": 0.4,
+      "low": 63,
+      "high": 69
+    }
+  ]
+}

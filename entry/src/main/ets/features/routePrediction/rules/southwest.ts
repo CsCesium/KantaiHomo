@@ -1,5 +1,5 @@
 import { RouteFleet } from '../fleet';
-import { Decision, first, go, scout, split, unknown } from '../decision';
+import { Decision, scoutBranch, first, go, scout, split, unknown } from '../decision';
 
 export function southwest(key: string, f: RouteFleet, stage: number): Decision | undefined {
   const d = f.escorts;
@@ -43,7 +43,7 @@ export function southwest(key: string, f: RouteFleet, stage: number): Decision |
       return scout(f.scores, 4, 47, 47, 'F', 'G');
     case '7-2/I':
       if (f.AO || (f.AV && d >= 3)) return go('J', '补给舰或水母护卫带路');
-      return scout(f.scores, 4, 63, 69, 'L', 'M');
+      return scoutBranch(key, f, 'L', 'M');
 
     case '7-3/A': {
       if (f.size === 1) return go('C', '单舰');

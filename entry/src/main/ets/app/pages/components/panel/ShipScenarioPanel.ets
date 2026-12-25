@@ -1,6 +1,7 @@
 import { PanelColors } from '../../../../features/panel/panelConfig';
 import type { ScenarioAttack } from '../../../../features/calc';
 import { buildShipScenarioData } from '../../../../features/panel/shipScenario';
+import { aaciDataReady, loadAaciData } from '../../../../features/referenceData';
 import type { ShipScenarioAaci, ShipScenarioData } from '../../../../features/panel/shipScenario';
 
 const TAB_DAY = 0;
@@ -47,9 +48,20 @@ export struct ShipScenarioPanel {
 
   @Local data: ShipScenarioData | null = null;
   @Local activeTab: number = TAB_DAY;
+  private visible: boolean = false;
 
   aboutToAppear(): void {
+    this.visible = true;
     this.loadData();
+    if (!aaciDataReady()) {
+      void loadAaciData().then(ready => {
+        if (ready && this.visible) this.loadData();
+      });
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.visible = false;
   }
 
   @Monitor('uid')

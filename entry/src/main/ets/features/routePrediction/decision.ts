@@ -1,3 +1,7 @@
+import { HQLevelCoefficient, LoSBranch } from '../calc/los/branchRules';
+import { getLoSBranch } from '../calc/los/branchIndex';
+import type { RouteFleet } from './fleet';
+
 export interface Option {
   to: string;
   probability: number | null;
@@ -26,6 +30,26 @@ export function three(a: string, first: number, b: string, second: number, c: st
     { to: b, probability: second / 100 },
     { to: c, probability: (100 - first - second) / 100 },
   ], reason };
+}
+
+export interface BranchScore {
+  rule: LoSBranch;
+  scores: number[];
+  score: number;
+}
+
+export function branchScore(key: string, fleet: RouteFleet): BranchScore | undefined {
+  const rule = getLoSBranch(key);
+  if (!rule) return undefined;
+  const scores = rule.hqCoefficient === HQLevelCoefficient.Reduced ? fleet.adjusted : fleet.scores;
+  return { rule, scores, score: scores[rule.coefficient - 1] };
+}
+
+export function scoutBranch(key: string, fleet: RouteFleet, fail: string, pass: string): Decision {
+  const result = branchScore(key, fleet);
+  if (!result) return unknown('索敌分歧资料不可用', fail, pass);
+  const rule = result.rule;
+  return scout(result.scores, rule.coefficient, rule.low, rule.high, fail, pass);
 }
 
 // Explicitly preserve bands where only the two endpoints, not the distribution,

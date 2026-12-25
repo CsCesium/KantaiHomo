@@ -20,7 +20,7 @@ console.table(['.', 'data', 'ship/avatar', 'icons', 'icons/equip', 'icons/node',
   return { dir, files: files.length, bytes: sum(files.map(f => statSync(f).size)) };
 }));
 
-// Only name the seven files with active consumers. A new file needs a usage review.
+// Only name files with active consumers. A new file needs a usage review.
 const results = [];
 function dataset(name, count) {
   const file = name + '.json';
@@ -37,6 +37,14 @@ const requirements = dataset('quest_req', d => d.length);
 const nations = dataset('quest_nations', d => Object.keys(d).length);
 const missions = dataset('expedition_req', d => d.missions.length).missions;
 dataset('equipment_classification', d => Object.keys(d.equipmentGroups).length);
+dataset('equipment_groups', d => d.groups.length);
+dataset('opening_asw', d => distinct(Object.values(d.ships).flat()));
+dataset('aaci_ships', d => distinct(Object.values(d.groups).flat()));
+dataset('aaci_parameters', d => d.types.length);
+dataset('special_attacks', d => Object.keys(d.flagships).length + Object.keys(d.partners).length);
+dataset('los_branches', d => d.branches.length);
+dataset('transport_points', d => d.shipTypes.length + d.shipBonuses.length +
+  sum(d.equipment.map(group => group.types.length + group.ids.length)));
 const { maps, names } = dataset('routes', d => d.maps.length);
 console.log('First migration candidates, bytes (gzip of compact JSON per file)');
 console.table(results);
@@ -76,17 +84,9 @@ for (const name of avatars.filter(name => !canonical.has(name))) {
 
 // Count explicit top-level tables, excluding branches, inline conditions and runtime state.
 const candidates = {
-  'panel/shipCapabilityTags.ts': /_IDS$/,
-  'calc/aaci/ship_helper.ts': /_IDS$/,
-  'calc/aaci/aaci_types.ts': /^AACI_DATABASE$/,
-  'calc/rate/special_attack_rate.ts': /^(SPECIAL_ATTACK_FLAGSHIP_IDS|SPECIAL_ATTACK_PARTNER_SPECS)$/,
-  'calc/los/los_types.ts': /^BRANCH_POINT_COEFFICIENTS$/,
-  'calc/transport/tp_types.ts': /^(SHIP_TYPE_TP|EQUIPMENT_TP)$/,
   'calc/damage/scenario_builder.ts': /_IDS$/,
   'routePrediction/fleet.ts': /^LANDING_CRAFT$/,
   'routePrediction/display.ts': /^TYPES$/,
-  '../app/pages/components/info/EquipInfoPage.ets': /^EQUIP_GROUPS$/,
-  '../app/pages/components/info/RemodelInfoPage.ets': /^ICON_GROUPS$/,
 };
 const tables = [];
 for (const [file, filter] of Object.entries(candidates)) {

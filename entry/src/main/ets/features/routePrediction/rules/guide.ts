@@ -1,3 +1,5 @@
+import { getLoSBranch } from '../../calc/los/branchIndex';
+import { HQLevelCoefficient, isLoSBranch } from '../../calc/los/branchRules';
 import type { PredictedEdge, PredictedNode } from '../model';
 
 // These are reference cards for every exit, including those the current fleet
@@ -7,6 +9,40 @@ function scout(coefficient: number, low: number, high: number, fail: string, pas
   const label = '索敌×' + coefficient;
   return label + '＜' + low + ' → ' + fail + '，≥' + high + ' → ' + pass +
     (low === high ? '' : '，中间随机');
+}
+
+// Read the pinned table when the card opens, after startup has installed the local snapshot.
+function scoutGuide(key: string): string {
+  const rule = getLoSBranch(key);
+  if (!rule) return '索敌分歧资料不可用';
+  const prefix = rule.hqCoefficient === HQLevelCoefficient.Reduced ? '修正' : '';
+  const label = prefix + '索敌×' + rule.coefficient;
+  const low = rule.low;
+  const high = rule.high;
+  const gate = (fail: string, pass: string): string => prefix + scout(rule.coefficient, low, high, fail, pass);
+  switch (key) {
+    case '1-6/M': return '航战＋重巡＋（轻母与航巡中较多者）≥3，或护卫≤2 → L\n其余按' + gate('L', 'J');
+    case '2-5/I':
+      return label + '＜' + low + ' → H，≥' + high + ' → O\n' + low + ' 至不足 ' + rule.splitAt +
+        ' 时 35% 去 O，' + rule.splitAt + ' 至不足 ' + high + ' 时 65% 去 O，剩余去 H';
+    case '3-5/G': return gate('I', 'K');
+    case '5-2/F':
+      return label + '＜' + low + ' → H，' + low + ' 至不足 ' + high + ' 可能去 H\n' +
+        '战舰系≤2 且空母系≤2 → O\n战舰系＋正航≥5 → I\n其余 → I 75% / O 25%';
+    case '5-5/O': return '全队高速+及以上 → S\n有潜艇先以 35% 去 R\n其余按' + gate('R', 'S');
+    case '5-5/P':
+      return '全队最速，或全队高速+及以上且大型舰≤5 → S\n大型舰≥5、有潜艇各独立判一次 35% 去 Q\n其余按' + gate('Q', 'S');
+    case '6-1/G': return '潜艇≤2 或大型舰＋重巡系≥2 → I\n无潜水母舰先以 15% 去 I\n其余按' + gate('I', 'H');
+    case '6-1/H':
+      return '有潜水母舰按' + gate('E', 'K') + '\n无潜水母舰时，' + label + '＜' + low + ' → E，' +
+        low + ' 至不足 ' + high + ' → E / J / K 随机，' + high + ' 至不足 ' + rule.withoutTenderHigh +
+        ' → J / K 随机，≥' + rule.withoutTenderHigh + ' → K';
+    case '6-2/I': return '潜艇≥4 → G\n其余按' + gate('G', 'K');
+    case '6-3/H': return gate('I', 'J');
+    case '6-5/G': return gate('K', 'M');
+    case '7-2/I': return '有补给舰，或有水母且护卫≥3 → J\n其余按' + gate('L', 'M');
+    default: return '';
+  }
 }
 
 const CARRIER_FORK = '空母系≥3、航战≥2，或有补给舰且无潜艇 → B\n' +
@@ -45,7 +81,6 @@ const GUIDES: Record<string, string> = {
   '1-5/G': '全队≤4 → J\n全队≥5 → H',
   '1-6/1': '有航战、轻母、重巡之一，或航巡≥2、护卫≤3 → C\n其余 → A',
   '1-6/G': '轻巡＝1 且护卫＝5 → F\n其余 → F 75% / K 25%',
-  '1-6/M': '航战＋重巡＋（轻母与航巡中较多者）≥3，或护卫≤2 → L\n其余按修正' + scout(3, 28, 30, 'L', 'J'),
 
   // 南西诸岛海域
   '2-1/C': CARRIER_FORK,
@@ -90,7 +125,6 @@ const GUIDES: Record<string, string> = {
   '2-5/E': '有战舰系 → G\n轻巡≥1 且驱逐≥4 → I\n正航＋重巡系≥2 → G\n全队高速及以上、轻巡≥1 且驱逐≥3 → I\n其余 → G',
   '2-5/F': '含低速舰 → J\n驱逐≥3，或有轻巡且驱逐≥2 → E\n战舰系≥3 → J\n其余 → 驱逐＝2 时 50% 去 E，否则 35%，剩余去 J',
   '2-5/G': '驱逐≥4 且大型舰≤1，或驱逐＝3 且有轻巡、无大型舰 → I\n其余按' + scout(1, 35, 41, 'K', 'L'),
-  '2-5/I': '索敌×1＜31 → H，≥34 → O\n31 至不足 33 时 35% 去 O，33 至不足 34 时 65% 去 O，剩余去 H',
   '2-5/J': '索敌×1＜42 → H，42 至不足 49 可能去 H\n通过后有潜艇或（海防＜3 且战舰系≥4）→ M / O 随机\n海防≥3 → M（待验证）\n其余 → O',
   '2-5/L': '有轻巡且驱逐≥2 → O\n其余 → 有大型舰时 60% 去 N，否则 40%，剩余去 O',
 
@@ -124,7 +158,6 @@ const GUIDES: Record<string, string> = {
   '3-5/1': '有空母系或雷巡、战舰系≥2、战舰系＋重巡系≥3 或潜艇≥3 → B\n驱逐≥5 → F\n其余 → 驱逐＝4 时 25% 去 B，否则 50%，剩余去 F',
   '3-5/B': '大型舰≥5、空母系≥4 或潜艇≥4 → A\n大型舰＋重巡系≥5、战舰系≥3、空母系≥2 或雷巡≥2 → D\n无空母系、轻巡＝1 且驱逐≥2 → E\n其余 → C',
   '3-5/F': '有大型舰或扬陆舰、轻巡＋雷巡≥4 或重巡系≥2 → E\n重巡系＝1 → E 25% / G 75%\n轻巡≤2 → G\n其余 → E 15% / G 85%',
-  '3-5/G': '修正' + scout(4, 23, 28, 'I', 'K'),
   '3-5/H': '大型舰≥4，或大型舰≥2 且有扬陆舰 → J\n其余按' + scout(4, 35, 40, 'J', 'K'),
 
   // 西方海域
@@ -188,7 +221,6 @@ const GUIDES: Record<string, string> = {
   '5-2/D': '祥凤与夕张同队 → 驱逐＝2 且（重巡＝2 或补给舰＝2）去 G，否则去 F\n' +
     '有祥凤、驱逐＝3 且（重巡＝1 且轻巡＋补给舰＝1，或补给舰＝2）→ G\n' +
     '有夕张且（驱逐≥3 且驱逐＋补给舰＝5，或驱逐＝2、补给舰和重巡均有且合计 3）→ G\n其余 → F',
-  '5-2/F': '修正索敌×2＜63 → H，63 至不足 70 可能去 H\n战舰系≤2 且空母系≤2 → O\n战舰系＋正航≥5 → I\n其余 → I 75% / O 25%',
   '5-2/G': '随机 → J / L，比例未知',
   '5-2/L': '全队高速+及以上 → K（待验证）\n其余按' + scout(2, 60, 62, 'M', 'K') + '\n去 N 的条件未知',
 
@@ -217,8 +249,6 @@ const GUIDES: Record<string, string> = {
   '5-5/I': '大型舰＝3 且驱逐≥2 → L\n其余 → M',
   '5-5/M': '已通过 N → O\n大型舰≥4 或驱逐≤1 → L\n其余 → O',
   '5-5/N': '已通过 M、全队高速+及以上或有补给舰 → O\n有正航、大型舰≥3 或驱逐≤1 → M\n其余 → O',
-  '5-5/O': '全队高速+及以上 → S\n有潜艇先以 35% 去 R\n其余按' + scout(2, 63, 66, 'R', 'S'),
-  '5-5/P': '全队最速，或全队高速+及以上且大型舰≤5 → S\n大型舰≥5、有潜艇各独立判一次 35% 去 Q\n其余按' + scout(2, 73, 80, 'Q', 'S'),
 
   '5-6/1': '有正航、护卫≤1，或战舰系≥2 且护卫＝2 → A1\n水母＋扬陆舰≥2、海防≥3 或护卫≥4 → A\n其余 → A2',
   '5-6/A': '有战舰系、轻母或秋津丸，或有重巡系且含低速舰 → B\n其余 → C2',
@@ -241,8 +271,6 @@ const GUIDES: Record<string, string> = {
   '6-1/1': '大型舰＋重巡系≥3 或战舰系≥2 → B\n潜艇≥3 且（全为潜艇或仅另带 1 艘潜水母舰）→ A\n' +
     '潜水母舰＝1 且（潜艇＝3、驱逐＝2，或潜艇＝4、轻巡＋驱逐＝1）→ A\n有轻巡或驱逐 → C\n其余 → B',
   '6-1/A': '有潜水母舰 → F\n无潜水母舰 → D',
-  '6-1/G': '潜艇≤2 或大型舰＋重巡系≥2 → I\n无潜水母舰先以 15% 去 I\n其余按' + scout(4, 12, 16, 'I', 'H'),
-  '6-1/H': '有潜水母舰按' + scout(4, 20, 25, 'E', 'K') + '\n无潜水母舰时，索敌×4＜20 → E，20 至不足 25 → E / J / K 随机，25 至不足 36 → J / K 随机，≥36 → K',
 
   '6-2/1': '轻巡＋驱逐≥4 → B\n航战＋航巡＋水母＋扬陆舰≥2 → C\n大型舰≥5 → B\n大型舰＝4 → B 65% / C 35%\n其余 → C',
   '6-2/B': '轻巡＋驱逐≥5 → D\n空母系≥3 或有战舰系 → C\n其余 → C 70% / D 30%',
@@ -250,10 +278,8 @@ const GUIDES: Record<string, string> = {
   '6-2/D': '有大型舰、驱逐≤2 或轻巡＋驱逐≤4 → F\n其余 → H',
   '6-2/E': '驱逐≤1、战舰系≥2 或空母系≥2 → F\n其余按' + scout(3, 43, 50, 'I', 'J'),
   '6-2/H': '索敌×3 门槛未知 → G / K',
-  '6-2/I': '潜艇≥4 → G\n其余按修正' + scout(3, 35, 40, 'G', 'K'),
 
   '6-3/E': '轻巡≥3 或水母≥2 → F\n轻巡≤1 且驱逐≥3 → G\n其余 → F 60% / G 40%',
-  '6-3/H': '修正' + scout(3, 36, 38, 'I', 'J'),
   '6-4/1': '全队高速及以上且（轻巡旗舰搭配驱逐≥3，或驱逐≥4）→ B\n其余 → A',
   '6-4/A': '有秋津洲 → 航巡＝1、有轻巡或驱逐≥3 去 D，否则去 E\n有战舰系或含低速舰 → E\n轻巡旗舰或驱逐≥3 → D\n其余 → E',
   '6-4/E': '有秋津洲或如月 → D\n含低速舰、航巡＝2、重巡≥2 或无轻巡 → G\n其余 → D',
@@ -263,7 +289,6 @@ const GUIDES: Record<string, string> = {
   '6-5/B': '战舰系≥3 或驱逐≤1 → C\n其余 → F',
   '6-5/C': '无驱逐、大型舰≥4、大型舰＋重巡系≥5 或雷巡≥2 → E\n其余 → D',
   '6-5/E': '驱逐≥1、轻巡≥1 且空母系≥1 → H\n其余 → I',
-  '6-5/G': scout(3, 50, 50, 'K', 'M'),
   '6-5/I': '无轻巡 → H\n驱逐≥2 → J\n有战舰系、空母系≥3 或空母系＋重巡系≥5 → H\n其余 → J',
   '6-5/J': scout(3, 35, 35, 'L', 'M'),
 
@@ -279,7 +304,6 @@ const GUIDES: Record<string, string> = {
     '6 艘时护卫≥4、5 艘时护卫≥4 或海防≥3、≤4 艘时护卫≥3 或海防≥2 → E\n其余 → D',
   '7-2/D': '全队高速+及以上 → I\n大型舰≥4，或大型舰＝3 且含低速舰 → H\n大型舰＝2 且含低速舰 → H 35% / I 65%\n其余 → I',
   '7-2/E': '全队≤5、护卫≥5 或海防＝3 → G\n其余按' + scout(4, 47, 47, 'F', 'G'),
-  '7-2/I': '有补给舰，或有水母且护卫≥3 → J\n其余按' + scout(4, 63, 69, 'L', 'M'),
 
   '7-3/G': '（有补给舰或水母≥2）且护卫≥2、无重巡 → H\n有潜艇 → I\n有大型舰 → J\n' +
     '羽黑与神风同队时依次判断：全队≤4 去 P，驱逐≤2 或含低速舰去 J，全队高速+及以上去 P。重巡系≥3 时，足柄、妙高、高雄恰有 2 艘去 K，否则去 J。重巡系＜3 时有足柄去 P，否则去 K\n' +
@@ -333,7 +357,8 @@ function historicalFleetGuide(id: string, stage: number): string {
 
 export function branchGuide(mapId: string, stage: number, node: PredictedNode | null, outgoing: PredictedEdge[]): string {
   if (!node || node.type === 91 || outgoing.length < 2) return '';
-  const text = mapId === '7-3' ? historicalFleetGuide(node.id, stage) : GUIDES[mapId + '/' + node.id];
+  const key = mapId + '/' + node.id;
+  const text = mapId === '7-3' ? historicalFleetGuide(node.id, stage) : isLoSBranch(key) ? scoutGuide(key) : GUIDES[key];
   if (!text) return '';
   const terms: string[] = [];
   if (text.includes('护卫')) terms.push('护卫＝驱逐＋海防');

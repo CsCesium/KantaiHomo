@@ -1,5 +1,5 @@
 import { RouteFleet } from '../fleet';
-import { Decision, go, scout, split, three, unknown } from '../decision';
+import { Decision, scoutBranch, go, split, three, unknown } from '../decision';
 
 export function home(key: string, f: RouteFleet): Decision | undefined {
   const d = f.escorts;
@@ -80,7 +80,7 @@ export function home(key: string, f: RouteFleet): Decision | undefined {
       return split('F', 75, 'K', '其余编成');
     case '1-6/M':
       if (f.BBV + f.CA + Math.max(f.CVL, f.CAV) >= 3 || d <= 2) return go('L', '大型舰过多或护卫不足');
-      return scout(f.adjusted, 3, 28, 30, 'L', 'J');
+      return scoutBranch(key, f, 'L', 'J');
   }
   return undefined;
 }

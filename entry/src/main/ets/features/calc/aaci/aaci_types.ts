@@ -5,6 +5,8 @@
  * 参考: https://wikiwiki.jp/kancolle/対空砲火
  */
 
+import { AaciParameter, AaciParameterTable, validateAaciParameters } from './parameterRules';
+
 // ==================== AACI 種別値 ====================
 
 /**
@@ -194,482 +196,79 @@ export enum AaciShipRestriction {
 }
 
 // ==================== AACI ====================
-export const AACI_DATABASE: Map<AaciTypeId, AaciTypeInfo> = new Map([
-  [AaciTypeId.ISUZU_15, {
-    id: AaciTypeId.ISUZU_15, fixedBonus: 3, variableBonus: 1.3, baseRate: 0.55, priority: 71.5,
-    description: '五十鈴改二/吹雪改三/時雨改三: 高角砲 + 機銃',
-    shipRestriction: AaciShipRestriction.ISUZU_FUBUKI_SHIGURE,
-  }],
-  [AaciTypeId.OOYODO_HIRYU_27, {
-    id: AaciTypeId.OOYODO_HIRYU_27, fixedBonus: 6, variableBonus: 1.55, baseRate: 0.55, priority: 88,
-    description: '大淀改/飛龍改三: 10cm連装高角砲改+増設機銃 + 噴進砲改二 + 対空電探',
-    shipRestriction: AaciShipRestriction.OOYODO_HIRYU,
-  }],
-  [AaciTypeId.HIRYU_KITAKAMI_53, {
-    id: AaciTypeId.HIRYU_KITAKAMI_53, fixedBonus: 4, variableBonus: 1.6, baseRate: 0.50, priority: 82,
-    description: '飛龍改三/北上改三: 高角砲(素対空9以上) + 電探(素対空4以上)',
-    shipRestriction: AaciShipRestriction.HIRYU_KITAKAMI,
-  }],
-  // 秋月型専用 (最強クラス)
-  [AaciTypeId.AKIZUKI_1, {
-    id: AaciTypeId.AKIZUKI_1,
-    fixedBonus: 7,
-    variableBonus: 1.7,
-    baseRate: 0.65,
-    priority: 100,
-    description: '秋月型: 高角砲×2 + 対空電探',
-    shipRestriction: AaciShipRestriction.AKIZUKI_CLASS,
-  }],
-  [AaciTypeId.AKIZUKI_2, {
-    id: AaciTypeId.AKIZUKI_2,
-    fixedBonus: 6,
-    variableBonus: 1.7,
-    baseRate: 0.58,
-    priority: 95,
-    description: '秋月型: 高角砲 + 対空電探 / 吹雪改三護: 特殊高角砲 + 対空電探',
-    shipRestriction: AaciShipRestriction.AKIZUKI_OR_FUBUKI_GO,
-  }],
-  [AaciTypeId.AKIZUKI_3, {
-    id: AaciTypeId.AKIZUKI_3,
-    fixedBonus: 4,
-    variableBonus: 1.6,
-    baseRate: 0.50,
-    priority: 85,
-    description: '秋月型: 高角砲×2',
-    shipRestriction: AaciShipRestriction.AKIZUKI_CLASS,
-  }],
-
-  // 秋月型専用 (秋月砲改)
-  [AaciTypeId.AKIZUKI_48, {
-    id: AaciTypeId.AKIZUKI_48,
-    fixedBonus: 8,
-    variableBonus: 1.75,
-    baseRate: 0.65,
-    priority: 105,
-    description: '秋月型改/改二・吹雪改三護: 10cm連装高角砲改+高射装置改×2 + 対空電探',
-    shipRestriction: AaciShipRestriction.AKIZUKI_OR_FUBUKI_GO,
-  }],
-
-  // 吹雪改二/改三/改三護など
-  [AaciTypeId.FUBUKI_50, {
-    id: AaciTypeId.FUBUKI_50,
-    fixedBonus: 7,
-    variableBonus: 1.5,
-    baseRate: 0.55,
-    priority: 96,
-    description: '秋月型/吹雪型/夕雲型改二等: 10cm連装高角砲改系×2 + 対空電探 + 94式高射装置',
-    shipRestriction: AaciShipRestriction.AKIZUKI_FUBUKI_GROUP,
-  }],
-  [AaciTypeId.FUBUKI_49, {
-    id: AaciTypeId.FUBUKI_49,
-    fixedBonus: 5,
-    variableBonus: 1.5,
-    baseRate: 0.55,
-    priority: 85,
-    description: '北上改三/吹雪型/夕雲型改二等: 特殊高角砲×2 + 対空電探',
-    shipRestriction: AaciShipRestriction.FUBUKI_KITAKAMI,
-  }],
-  [AaciTypeId.FUBUKI_51, {
-    id: AaciTypeId.FUBUKI_51,
-    fixedBonus: 5,
-    variableBonus: 1.35,
-    baseRate: 0.45,
-    priority: 82,
-    description: '吹雪型/夕雲型改二等: 10cm連装高角砲改系 + 対空電探 + 機銃',
-    shipRestriction: AaciShipRestriction.FUBUKI_AACI_GROUP,
-  }],
-  [AaciTypeId.FUBUKI_52, {
-    id: AaciTypeId.FUBUKI_52,
-    fixedBonus: 4,
-    variableBonus: 1.4,
-    baseRate: 0.50,
-    priority: 77,
-    description: '秋月型/吹雪型/夕雲型改二等: 10cm連装高角砲改×2 + 94式高射装置',
-    shipRestriction: AaciShipRestriction.AKIZUKI_FUBUKI_GROUP,
-  }],
-
-  // 摩耶改二専用 (最強クラス)
-  [AaciTypeId.MAYA_10, {
-    id: AaciTypeId.MAYA_10,
-    fixedBonus: 8,
-    variableBonus: 1.65,
-    baseRate: 0.60,
-    priority: 102,
-    description: '摩耶改二/飛龍改三/北上改三: 高角砲 + 特殊機銃 + 対空電探',
-    shipRestriction: AaciShipRestriction.MAYA_HIRYU_KITAKAMI,
-  }],
-  [AaciTypeId.MAYA_11, {
-    id: AaciTypeId.MAYA_11,
-    fixedBonus: 6,
-    variableBonus: 1.5,
-    baseRate: 0.55,
-    priority: 90,
-    description: '摩耶改二/飛龍改三: 高角砲 + 特殊機銃',
-    shipRestriction: AaciShipRestriction.MAYA_HIRYU,
-  }],
-
-  // Atlanta専用 (最強クラス)
-  [AaciTypeId.ATLANTA_40, {
-    id: AaciTypeId.ATLANTA_40,
-    fixedBonus: 10,
-    variableBonus: 1.65,
-    baseRate: 0.55,
-    priority: 108,
-    description: 'Atlanta: GFCS砲×2 + 対空電探',
-    shipRestriction: AaciShipRestriction.ATLANTA,
-  }],
-  [AaciTypeId.ATLANTA_41, {
-    id: AaciTypeId.ATLANTA_41,
-    fixedBonus: 9,
-    variableBonus: 1.65,
-    baseRate: 0.50,
-    priority: 106,
-    description: 'Atlanta: GFCS砲 + 集中配備 + 対空電探',
-    shipRestriction: AaciShipRestriction.ATLANTA,
-  }],
-  [AaciTypeId.ATLANTA_38, {
-    id: AaciTypeId.ATLANTA_38,
-    fixedBonus: 10,
-    variableBonus: 1.65,
-    baseRate: 0.45,
-    priority: 104,
-    description: 'Atlanta: GFCS砲×2',
-    shipRestriction: AaciShipRestriction.ATLANTA,
-  }],
-  [AaciTypeId.ATLANTA_39, {
-    id: AaciTypeId.ATLANTA_39,
-    fixedBonus: 10,
-    variableBonus: 1.65,
-    baseRate: 0.45,
-    priority: 103,
-    description: 'Atlanta: GFCS砲 + 集中配備',
-    shipRestriction: AaciShipRestriction.ATLANTA,
-  }],
-
-  // Fletcher級専用
-  [AaciTypeId.FLETCHER_34, {
-    id: AaciTypeId.FLETCHER_34,
-    fixedBonus: 7,
-    variableBonus: 1.6,
-    baseRate: 0.60,
-    priority: 98,
-    description: 'Fletcher級/吹雪改三護: 5inch Mk.30改+GFCS×2',
-    shipRestriction: AaciShipRestriction.FLETCHER_OR_FUBUKI_GO,
-  }],
-  [AaciTypeId.FLETCHER_35, {
-    id: AaciTypeId.FLETCHER_35,
-    fixedBonus: 6,
-    variableBonus: 1.55,
-    baseRate: 0.55,
-    priority: 92,
-    description: 'Fletcher級/吹雪改三護: Mk.30改+GFCS + Mk.30(改)',
-    shipRestriction: AaciShipRestriction.FLETCHER_OR_FUBUKI_GO,
-  }],
-  [AaciTypeId.FLETCHER_36, {
-    id: AaciTypeId.FLETCHER_36,
-    fixedBonus: 6,
-    variableBonus: 1.55,
-    baseRate: 0.55,
-    priority: 91,
-    description: 'Fletcher級/吹雪改三護: Mk.30(改)×2 + GFCS',
-    shipRestriction: AaciShipRestriction.FLETCHER_OR_FUBUKI_GO,
-  }],
-  [AaciTypeId.FLETCHER_37, {
-    id: AaciTypeId.FLETCHER_37,
-    fixedBonus: 4,
-    variableBonus: 1.45,
-    baseRate: 0.50,
-    priority: 82,
-    description: 'Fletcher級: Mk.30(改)×2',
-    shipRestriction: AaciShipRestriction.FLETCHER_CLASS,
-  }],
-
-  // 大和型改二専用
-  [AaciTypeId.YAMATO_42, {
-    id: AaciTypeId.YAMATO_42,
-    fixedBonus: 10,
-    variableBonus: 1.65,
-    baseRate: 0.65,
-    priority: 107,
-    description: '大和型改二: 10cm集中配備 + 15m測距儀+21号改二',
-    shipRestriction: AaciShipRestriction.YAMATO_K2,
-  }],
-  [AaciTypeId.YAMATO_43, {
-    id: AaciTypeId.YAMATO_43,
-    fixedBonus: 6,
-    variableBonus: 1.6,
-    baseRate: 0.55,
-    priority: 89,
-    description: '大和型改二: 10cm集中配備 + 対空電探',
-    shipRestriction: AaciShipRestriction.YAMATO_K2,
-  }],
-  [AaciTypeId.YAMATO_44, {
-    id: AaciTypeId.YAMATO_44,
-    fixedBonus: 5,
-    variableBonus: 1.55,
-    baseRate: 0.50,
-    priority: 86,
-    description: '大和型改二: 10cm集中配備×2',
-    shipRestriction: AaciShipRestriction.YAMATO_K2,
-  }],
-
-  // 榛名改二乙専用
-  [AaciTypeId.HARUNA_46, {
-    id: AaciTypeId.HARUNA_46,
-    fixedBonus: 8,
-    variableBonus: 1.55,
-    baseRate: 0.55,
-    priority: 101,
-    description: '榛名改二乙: ダズル砲改三/四 + 機銃 + 対空電探',
-    shipRestriction: AaciShipRestriction.HARUNA_K2B,
-  }],
-
-  // 白露型 C3H 専用
-  [AaciTypeId.SHIRATSUYU_C3H_47, {
-    id: AaciTypeId.SHIRATSUYU_C3H_47,
-    fixedBonus: 2,
-    variableBonus: 1.3,
-    baseRate: 0.40,
-    priority: 60,
-    description: '白露改二/時雨改二・改三/村雨改二/春雨改二: 12.7cm連装砲C型改三H + C3H/25mm対空機銃増備/対空電探',
-    shipRestriction: AaciShipRestriction.SHIRATSUYU_C3H_GROUP,
-  }],
-
-  // 戦艦三式弾
-  [AaciTypeId.BB_SANSHIKI_4, {
-    id: AaciTypeId.BB_SANSHIKI_4,
-    fixedBonus: 6,
-    variableBonus: 1.5,
-    baseRate: 0.52,
-    priority: 88,
-    description: '戦艦: 大口径主砲 + 三式弾 + 高射装置 + 対空電探',
-    shipRestriction: AaciShipRestriction.BATTLESHIP,
-  }],
-  [AaciTypeId.BB_SANSHIKI_6, {
-    id: AaciTypeId.BB_SANSHIKI_6,
-    fixedBonus: 4,
-    variableBonus: 1.45,
-    baseRate: 0.40,
-    priority: 78,
-    description: '戦艦: 大口径主砲 + 三式弾 + 高射装置',
-    shipRestriction: AaciShipRestriction.BATTLESHIP,
-  }],
-
-  // 伊勢型改二専用
-  [AaciTypeId.ISE_25, {
-    id: AaciTypeId.ISE_25,
-    fixedBonus: 7,
-    variableBonus: 1.55,
-    baseRate: 0.60,
-    priority: 97,
-    description: '伊勢型改二: 噴進砲改二 + 対空電探 + 三式弾',
-    shipRestriction: AaciShipRestriction.ISE_CLASS_K2,
-  }],
-  [AaciTypeId.ISE_28, {
-    id: AaciTypeId.ISE_28,
-    fixedBonus: 4,
-    variableBonus: 1.4,
-    baseRate: 0.55,
-    priority: 80,
-    description: '伊勢型改二: 噴進砲改二 + 対空電探',
-    shipRestriction: AaciShipRestriction.ISE_CLASS_K2,
-  }],
-
-  // 武蔵改二専用
-  [AaciTypeId.MUSASHI_26, {
-    id: AaciTypeId.MUSASHI_26,
-    fixedBonus: 6,
-    variableBonus: 1.4,
-    baseRate: 0.55,
-    priority: 93,
-    description: '武蔵改二: 10cm高角砲改+増設機銃 + 対空電探',
-    shipRestriction: AaciShipRestriction.MUSASHI_K2,
-  }],
-
-  // 汎用
-  [AaciTypeId.GENERIC_5, {
-    id: AaciTypeId.GENERIC_5,
-    fixedBonus: 4,
-    variableBonus: 1.5,
-    baseRate: 0.55,
-    priority: 84,
-    description: '汎用: 特殊高角砲×2 + 対空電探',
-    shipRestriction: AaciShipRestriction.GENERIC,
-  }],
-  [AaciTypeId.GENERIC_7, {
-    id: AaciTypeId.GENERIC_7,
-    fixedBonus: 3,
-    variableBonus: 1.35,
-    baseRate: 0.45,
-    priority: 72,
-    description: '汎用: 高角砲 + 高射装置 + 対空電探',
-    shipRestriction: AaciShipRestriction.GENERIC,
-  }],
-  [AaciTypeId.GENERIC_8, {
-    id: AaciTypeId.GENERIC_8,
-    fixedBonus: 4,
-    variableBonus: 1.4,
-    baseRate: 0.50,
-    priority: 76,
-    description: '汎用: 高射装置 + 対空電探',
-    shipRestriction: AaciShipRestriction.GENERIC,
-  }],
-  [AaciTypeId.GENERIC_9, {
-    id: AaciTypeId.GENERIC_9,
-    fixedBonus: 2,
-    variableBonus: 1.3,
-    baseRate: 0.40,
-    priority: 60,
-    description: '汎用: 高角砲 + 高射装置',
-    shipRestriction: AaciShipRestriction.GENERIC,
-  }],
-  [AaciTypeId.GENERIC_12, {
-    id: AaciTypeId.GENERIC_12,
-    fixedBonus: 3,
-    variableBonus: 1.25,
-    baseRate: 0.50,
-    priority: 68,
-    description: '汎用: 特殊機銃 + 機銃 + 対空電探',
-    shipRestriction: AaciShipRestriction.GENERIC,
-  }],
-
-  // 五十鈴改二専用
-  [AaciTypeId.ISUZU_14, {
-    id: AaciTypeId.ISUZU_14,
-    fixedBonus: 4,
-    variableBonus: 1.45,
-    baseRate: 0.63,
-    priority: 81,
-    description: '五十鈴改二/北上改三: 高角砲 + 機銃 + 対空電探',
-    shipRestriction: AaciShipRestriction.ISUZU_K2,
-  }],
-
-  // 霞改二乙専用
-  [AaciTypeId.KASUMI_16, {
-    id: AaciTypeId.KASUMI_16,
-    fixedBonus: 4,
-    variableBonus: 1.4,
-    baseRate: 0.62,
-    priority: 79,
-    description: '霞改二乙/夕張改二/吹雪改三/時雨改三: 高角砲 + 機銃 + 対空電探',
-    shipRestriction: AaciShipRestriction.KASUMI_SHARED,
-  }],
-  [AaciTypeId.KASUMI_17, {
-    id: AaciTypeId.KASUMI_17,
-    fixedBonus: 2,
-    variableBonus: 1.25,
-    baseRate: 0.57,
-    priority: 62,
-    description: '霞改二乙: 高角砲 + 機銃',
-    shipRestriction: AaciShipRestriction.KASUMI_K2B,
-  }],
-
-  // 由良改二専用
-  [AaciTypeId.YURA_18, {
-    id: AaciTypeId.YURA_18,
-    fixedBonus: 2,
-    variableBonus: 1.2,
-    baseRate: 0.59,
-    priority: 61,
-    description: '由良改二: 高角砲 + 対空電探',
-    shipRestriction: AaciShipRestriction.YURA_K2,
-  }],
-
-  // 鬼怒改二専用
-  [AaciTypeId.KINU_19, {
-    id: AaciTypeId.KINU_19,
-    fixedBonus: 5,
-    variableBonus: 1.45,
-    baseRate: 0.55,
-    priority: 87,
-    description: '鬼怒改二: 高角砲 + 特殊機銃',
-    shipRestriction: AaciShipRestriction.KINU_K2,
-  }],
-
-  // 鳥海改二/摩耶改二専用
-  [AaciTypeId.CHOUKAI_20, {
-    id: AaciTypeId.CHOUKAI_20,
-    fixedBonus: 3,
-    variableBonus: 1.25,
-    baseRate: 0.65,
-    priority: 70,
-    description: '鳥海改二/摩耶改二: 高角砲 + 対空電探',
-    shipRestriction: AaciShipRestriction.CHOUKAI_MAYA_K2,
-  }],
-  [AaciTypeId.YURA_FUBUKI_21, {
-    id: AaciTypeId.YURA_FUBUKI_21,
-    fixedBonus: 5,
-    variableBonus: 1.45,
-    baseRate: 0.60,
-    priority: 87,
-    description: '由良改二/吹雪改三/改三護/北上改三: 高角砲 + 対空電探',
-    shipRestriction: AaciShipRestriction.YURA_FUBUKI_KAI3,
-  }],
-
-  // 皐月改二/文月改二専用
-  [AaciTypeId.SATSUKI_22, {
-    id: AaciTypeId.SATSUKI_22,
-    fixedBonus: 2,
-    variableBonus: 1.2,
-    baseRate: 0.65,
-    priority: 58,
-    description: '皐月改二/文月改二: 特殊機銃',
-    shipRestriction: AaciShipRestriction.SATSUKI_FUMIZUKI_K2,
-  }],
-
-  // UIT-25/伊504専用
-  [AaciTypeId.UIT_23, {
-    id: AaciTypeId.UIT_23,
-    fixedBonus: 1,
-    variableBonus: 1.05,
-    baseRate: 0.80,
-    priority: 50,
-    description: 'UIT-25/伊504: 通常機銃',
-    shipRestriction: AaciShipRestriction.UIT_I504,
-  }],
-
-  // 天龍改二専用
-  [AaciTypeId.TENRYU_24, {
-    id: AaciTypeId.TENRYU_24,
-    fixedBonus: 3,
-    variableBonus: 1.25,
-    baseRate: 0.55,
-    priority: 71,
-    description: '天龍改二/龍田改二/吹雪改三/時雨改三: 高角砲 + 通常機銃',
-    shipRestriction: AaciShipRestriction.TENRYU_K2,
-  }],
-
-  // 磯風乙改/浜風乙改専用
-  [AaciTypeId.ISOKAZE_29, {
-    id: AaciTypeId.ISOKAZE_29,
-    fixedBonus: 5,
-    variableBonus: 1.55,
-    baseRate: 0.60,
-    priority: 83,
-    description: '磯風乙改/浜風乙改: 高角砲 + 対空電探',
-    shipRestriction: AaciShipRestriction.ISOKAZE_HAMAKAZE_B,
-  }],
-
-  // イギリス艦専用
-  [AaciTypeId.BRITISH_32, {
-    id: AaciTypeId.BRITISH_32,
-    fixedBonus: 3,
-    variableBonus: 1.2,
-    baseRate: 0.50,
-    priority: 67,
-    description: 'イギリス艦: ポンポン砲 + 16inch三連装砲改',
-    shipRestriction: AaciShipRestriction.BRITISH,
-  }],
-  [AaciTypeId.BRITISH_33, {
-    id: AaciTypeId.BRITISH_33,
-    fixedBonus: 3,
-    variableBonus: 1.3,
-    baseRate: 0.45,
-    priority: 66,
-    description: 'イギリス艦: 16inch三連装砲改 + 機銃',
-    shipRestriction: AaciShipRestriction.BRITISH,
-  }],
+// Retain the original tie order regardless of the order of rows in the downloaded JSON.
+const RESTRICTIONS: Map<AaciTypeId, AaciShipRestriction> = new Map([
+  [AaciTypeId.ISUZU_15, AaciShipRestriction.ISUZU_FUBUKI_SHIGURE],
+  [AaciTypeId.OOYODO_HIRYU_27, AaciShipRestriction.OOYODO_HIRYU],
+  [AaciTypeId.HIRYU_KITAKAMI_53, AaciShipRestriction.HIRYU_KITAKAMI],
+  [AaciTypeId.AKIZUKI_1, AaciShipRestriction.AKIZUKI_CLASS],
+  [AaciTypeId.AKIZUKI_2, AaciShipRestriction.AKIZUKI_OR_FUBUKI_GO],
+  [AaciTypeId.AKIZUKI_3, AaciShipRestriction.AKIZUKI_CLASS],
+  [AaciTypeId.AKIZUKI_48, AaciShipRestriction.AKIZUKI_OR_FUBUKI_GO],
+  [AaciTypeId.FUBUKI_50, AaciShipRestriction.AKIZUKI_FUBUKI_GROUP],
+  [AaciTypeId.FUBUKI_49, AaciShipRestriction.FUBUKI_KITAKAMI],
+  [AaciTypeId.FUBUKI_51, AaciShipRestriction.FUBUKI_AACI_GROUP],
+  [AaciTypeId.FUBUKI_52, AaciShipRestriction.AKIZUKI_FUBUKI_GROUP],
+  [AaciTypeId.MAYA_10, AaciShipRestriction.MAYA_HIRYU_KITAKAMI],
+  [AaciTypeId.MAYA_11, AaciShipRestriction.MAYA_HIRYU],
+  [AaciTypeId.ATLANTA_40, AaciShipRestriction.ATLANTA],
+  [AaciTypeId.ATLANTA_41, AaciShipRestriction.ATLANTA],
+  [AaciTypeId.ATLANTA_38, AaciShipRestriction.ATLANTA],
+  [AaciTypeId.ATLANTA_39, AaciShipRestriction.ATLANTA],
+  [AaciTypeId.FLETCHER_34, AaciShipRestriction.FLETCHER_OR_FUBUKI_GO],
+  [AaciTypeId.FLETCHER_35, AaciShipRestriction.FLETCHER_OR_FUBUKI_GO],
+  [AaciTypeId.FLETCHER_36, AaciShipRestriction.FLETCHER_OR_FUBUKI_GO],
+  [AaciTypeId.FLETCHER_37, AaciShipRestriction.FLETCHER_CLASS],
+  [AaciTypeId.YAMATO_42, AaciShipRestriction.YAMATO_K2],
+  [AaciTypeId.YAMATO_43, AaciShipRestriction.YAMATO_K2],
+  [AaciTypeId.YAMATO_44, AaciShipRestriction.YAMATO_K2],
+  [AaciTypeId.HARUNA_46, AaciShipRestriction.HARUNA_K2B],
+  [AaciTypeId.SHIRATSUYU_C3H_47, AaciShipRestriction.SHIRATSUYU_C3H_GROUP],
+  [AaciTypeId.BB_SANSHIKI_4, AaciShipRestriction.BATTLESHIP],
+  [AaciTypeId.BB_SANSHIKI_6, AaciShipRestriction.BATTLESHIP],
+  [AaciTypeId.ISE_25, AaciShipRestriction.ISE_CLASS_K2],
+  [AaciTypeId.ISE_28, AaciShipRestriction.ISE_CLASS_K2],
+  [AaciTypeId.MUSASHI_26, AaciShipRestriction.MUSASHI_K2],
+  [AaciTypeId.GENERIC_5, AaciShipRestriction.GENERIC],
+  [AaciTypeId.GENERIC_7, AaciShipRestriction.GENERIC],
+  [AaciTypeId.GENERIC_8, AaciShipRestriction.GENERIC],
+  [AaciTypeId.GENERIC_9, AaciShipRestriction.GENERIC],
+  [AaciTypeId.GENERIC_12, AaciShipRestriction.GENERIC],
+  [AaciTypeId.ISUZU_14, AaciShipRestriction.ISUZU_K2],
+  [AaciTypeId.KASUMI_16, AaciShipRestriction.KASUMI_SHARED],
+  [AaciTypeId.KASUMI_17, AaciShipRestriction.KASUMI_K2B],
+  [AaciTypeId.YURA_18, AaciShipRestriction.YURA_K2],
+  [AaciTypeId.KINU_19, AaciShipRestriction.KINU_K2],
+  [AaciTypeId.CHOUKAI_20, AaciShipRestriction.CHOUKAI_MAYA_K2],
+  [AaciTypeId.YURA_FUBUKI_21, AaciShipRestriction.YURA_FUBUKI_KAI3],
+  [AaciTypeId.SATSUKI_22, AaciShipRestriction.SATSUKI_FUMIZUKI_K2],
+  [AaciTypeId.UIT_23, AaciShipRestriction.UIT_I504],
+  [AaciTypeId.TENRYU_24, AaciShipRestriction.TENRYU_K2],
+  [AaciTypeId.ISOKAZE_29, AaciShipRestriction.ISOKAZE_HAMAKAZE_B],
+  [AaciTypeId.BRITISH_32, AaciShipRestriction.BRITISH],
+  [AaciTypeId.BRITISH_33, AaciShipRestriction.BRITISH],
 ]);
+
+export let AACI_DATABASE: ReadonlyMap<AaciTypeId, AaciTypeInfo> = new Map<AaciTypeId, AaciTypeInfo>();
+
+export function aaciParametersReady(): boolean {
+  return AACI_DATABASE.size === RESTRICTIONS.size;
+}
+
+export function installAaciParameters(table: AaciParameterTable): void {
+  const rows = new Map<number, AaciParameter>();
+  for (const row of validateAaciParameters(table).types) rows.set(row.id, row);
+  const next = new Map<AaciTypeId, AaciTypeInfo>();
+  RESTRICTIONS.forEach((restriction, id) => {
+    const row = rows.get(id);
+    if (!row) throw new Error('Missing AACI parameters for type ' + id);
+    next.set(id, {
+      id, shipRestriction: restriction, fixedBonus: row.fixedBonus, variableBonus: row.variableBonus,
+      baseRate: row.baseRate, priority: row.priority, description: row.description,
+    });
+  });
+  AACI_DATABASE = next;
+}
 
 export function getAaciInfo(typeId: AaciTypeId): AaciTypeInfo | undefined {
   return AACI_DATABASE.get(typeId);

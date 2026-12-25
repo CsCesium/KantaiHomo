@@ -27,6 +27,7 @@ import {
   DEFAULT_HQ_LEVEL,
   getBranchPointInfo
 } from "./los_types";
+import { REDUCED_HQ_OFFSET } from './branchIndex';
 
 // ==================== Type Definitions ====================
 
@@ -412,7 +413,11 @@ export function calcLoSForMapNode(
   hqLevel: number = DEFAULT_HQ_LEVEL,
   escortFleetResult?: FleetLoSResult,
 ): LoSCalculationResult {
-  const branchPointInfo = getBranchPointInfo(mapId, node);
+  const point = getBranchPointInfo(mapId, node);
+  // A combined fleet pays the HQ penalty twice. Apply the second scale offset
+  // to this result only, leaving the shared single-fleet reference unchanged.
+  const branchPointInfo = escortFleetResult && point?.hqCoefficient === HQLevelCoefficient.Reduced &&
+    point.requiredLoS !== undefined ? { ...point, requiredLoS: point.requiredLoS + REDUCED_HQ_OFFSET } : point;
   const branchCoefficient = branchPointInfo?.coefficient ?? DEFAULT_BRANCH_COEFFICIENT;
   const hqPenaltyCoefficient = branchPointInfo?.hqCoefficient ?? HQLevelCoefficient.Standard;
 

@@ -60,6 +60,13 @@ export default struct ReferenceDataPanel {
     if (group === 'routes') return '重新打开航线页后切换，不影响已选地图。';
     if (group === 'expeditions') return '远征条件在重启应用后切换。';
     if (group === 'equipment') return '装备分类在重启应用后切换。';
+    if (group === 'equipmentDisplay') return '重新打开装备或改修页后切换显示分组。';
+    if (group === 'openingAsw') return '先制反潜名单在重启应用后切换。';
+    if (group === 'aaciShips') return '对空 CI 名单在重启应用后切换。';
+    if (group === 'aaciParameters') return '对空 CI 参数在重启应用后切换。';
+    if (group === 'specialAttacks') return '特殊攻击编成在重启应用后切换。';
+    if (group === 'losBranches') return '索敌分歧在重启应用后切换。';
+    if (group === 'transportPoints') return '运输量 TP在重启应用后切换。';
     if (group === 'quests') return '任务资料在重启应用后切换，条件变化的目标将重新计数。';
     return '收藏不受影响。';
   }
@@ -103,6 +110,13 @@ export default struct ReferenceDataPanel {
   private sessionInfo(group: GroupName): SessionStatus {
     if (group === 'avatars') return this.info!.avatars;
     if (group === 'routes') return this.info!.routes;
+    if (group === 'equipmentDisplay') return this.info!.equipmentDisplay;
+    if (group === 'openingAsw') return this.info!.openingAsw;
+    if (group === 'aaciShips') return this.info!.aaciShips;
+    if (group === 'aaciParameters') return this.info!.aaciParameters;
+    if (group === 'specialAttacks') return this.info!.specialAttacks;
+    if (group === 'losBranches') return this.info!.losBranches;
+    if (group === 'transportPoints') return this.info!.transportPoints;
     if (group === 'expeditions') return this.info!.expeditions;
     return group === 'quests' ? this.info!.quests : this.info!.equipment;
   }
@@ -116,6 +130,20 @@ export default struct ReferenceDataPanel {
           `${this.info!.avatars.count} 个舰娘 ID  ·  索引 v${this.info!.avatars.version}` :
           (hasBundledAvatars ? '使用应用内置头像' : '精简测试包 · 无可用索引时显示舰名')) :
           group === 'routes' ? `${this.info!.routes.count} 张地图  ·  采样截至 ${this.info!.routes.version}` :
+          group === 'openingAsw' ? (this.info!.openingAsw.version ?
+            `${this.info!.openingAsw.count} 个舰娘 ID  ·  v${this.info!.openingAsw.version}` : '未能读取先制反潜名单') :
+          group === 'aaciShips' ? (this.info!.aaciShips.version ?
+            `${this.info!.aaciShips.count} 个舰娘 ID  ·  v${this.info!.aaciShips.version}` : '未能读取对空 CI 名单') :
+          group === 'aaciParameters' ? (this.info!.aaciParameters.version ?
+            `${this.info!.aaciParameters.count} 种对空 CI  ·  v${this.info!.aaciParameters.version}` : '未能读取对空 CI 参数') :
+          group === 'specialAttacks' ? (this.info!.specialAttacks.version ?
+            `${this.info!.specialAttacks.count} 种特殊攻击  ·  v${this.info!.specialAttacks.version}` : '未能读取特殊攻击编成') :
+          group === 'losBranches' ? (this.info!.losBranches.version ?
+            `${this.info!.losBranches.count} 个分歧点  ·  v${this.info!.losBranches.version}` : '未能读取索敌分歧') :
+          group === 'transportPoints' ? (this.info!.transportPoints.version ?
+            `${this.info!.transportPoints.count} 条映射  ·  v${this.info!.transportPoints.version}` : '未能读取运输量 TP') :
+          group === 'equipmentDisplay' ? (this.info!.equipmentDisplay.version ?
+            `${this.info!.equipmentDisplay.count} 个分组  ·  v${this.info!.equipmentDisplay.version}` : '未能读取显示分组') :
           group === 'quests' ?
           `${this.info!.quests.count} 个任务  ·  ${this.info!.quests.formations} 个编成方案` :
           group === 'expeditions' ? `${this.info!.expeditions.count} 项远征  ·  规则 v${this.info!.expeditions.version}` :
@@ -171,6 +199,16 @@ export default struct ReferenceDataPanel {
     this.SessionGroup('quests', '任务资料')
     Divider().color('#1C3348')
     this.SessionGroup('equipment', '装备分类')
+    Divider().color('#1C3348')
+    this.SessionGroup('equipmentDisplay', '装备显示分组')
+    Divider().color('#1C3348')
+    this.SessionGroup('openingAsw', '先制反潜名单')
+    Divider().color('#1C3348')
+    this.SessionGroup('aaciShips', '对空 CI 名单')
+    this.SessionGroup('aaciParameters', '对空 CI 参数')
+    this.SessionGroup('specialAttacks', '特殊攻击编成')
+    this.SessionGroup('losBranches', '索敌分歧')
+    this.SessionGroup('transportPoints', '运输量 TP')
     Divider().color('#1C3348')
     this.SessionGroup('expeditions', '远征条件')
     Divider().color('#1C3348')

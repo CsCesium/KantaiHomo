@@ -22,6 +22,8 @@ import {
 import {
   buildEquipInventory, equipLevelRows, EquipHolder, EquipLevelRow, EquipStatusFilter, EquipStock,
 } from '../../../../features/panel/equipInventory';
+import { loadEquipmentGroups } from '../../../../features/referenceData';
+import { EquipmentGroups } from '../../../../features/panel/equipmentGroups';
 import { equipLabel } from '../../../../features/panel/panelConfig';
 
 // ==================== Types ====================
@@ -64,99 +66,6 @@ interface EquipInfoItem {
 
 // ==================== Constants ====================
 
-interface EquipGroupSpec {
-  key: EquipTypeGroup;
-  label: string;
-  /** ordinary slot item icon id (api_type[3]) represented by this group. */
-  icon: number;
-}
-
-/** 装备分类按普通装备 icon(api_type[3]) 细分。特殊 icon 变体只用于装备本体显示，不参与分类。 */
-const EQUIP_GROUPS: EquipGroupSpec[] = [
-  { key: 'i-1', label: '小口径主炮', icon: 1 },
-  { key: 'i-2', label: '中口径主炮', icon: 2 },
-  { key: 'i-3', label: '大口径主炮', icon: 3 },
-  { key: 'i-4', label: '副炮', icon: 4 },
-  { key: 'i-5', label: '鱼雷', icon: 5 },
-  { key: 'i-6', label: '舰载战斗机', icon: 6 },
-  { key: 'i-7', label: '舰载轰炸机', icon: 7 },
-  { key: 'i-8', label: '舰载攻击机', icon: 8 },
-  { key: 'i-9', label: '舰载侦察机', icon: 9 },
-  { key: 'i-10', label: '水上机', icon: 10 },
-  { key: 'i-11', label: '电探', icon: 11 },
-  { key: 'i-12', label: '对空强化弹', icon: 12 },
-  { key: 'i-13', label: '对舰强化弹', icon: 13 },
-  { key: 'i-14', label: '损害管制', icon: 14 },
-  { key: 'i-15', label: '对空机枪', icon: 15 },
-  { key: 'i-16', label: '高角炮', icon: 16 },
-  { key: 'i-17', label: '爆雷', icon: 17 },
-  { key: 'i-18', label: '声呐', icon: 18 },
-  { key: 'i-19', label: '机关强化', icon: 19 },
-  { key: 'i-20', label: '登陆艇', icon: 20 },
-  { key: 'i-21', label: '旋翼机', icon: 21 },
-  { key: 'i-22', label: '反潜巡逻机', icon: 22 },
-  { key: 'i-23', label: '增设装甲', icon: 23 },
-  { key: 'i-24', label: '探照灯', icon: 24 },
-  { key: 'i-25', label: '运输桶', icon: 25 },
-  { key: 'i-26', label: '修理设施', icon: 26 },
-  { key: 'i-27', label: '照明弹', icon: 27 },
-  { key: 'i-28', label: '司令部设施', icon: 28 },
-  { key: 'i-29', label: '航空人员', icon: 29 },
-  { key: 'i-30', label: '高射装置', icon: 30 },
-  { key: 'i-31', label: '对陆装备', icon: 31 },
-  { key: 'i-32', label: '水上舰人员', icon: 32 },
-  { key: 'i-33', label: '大型飞行艇', icon: 33 },
-  { key: 'i-34', label: '战斗粮食', icon: 34 },
-  { key: 'i-35', label: '补给物资', icon: 35 },
-  { key: 'i-36', label: '特型内火艇', icon: 36 },
-  { key: 'i-37', label: '陆上攻击机', icon: 37 },
-  { key: 'i-38', label: '局地战斗机', icon: 38 },
-  { key: 'i-39', label: '喷气景云', icon: 39 },
-  { key: 'i-40', label: '橘花改', icon: 40 },
-  { key: 'i-41', label: '运输机材', icon: 41 },
-  { key: 'i-42', label: '潜水舰装备', icon: 42 },
-  { key: 'i-43', label: '水上战斗机', icon: 43 },
-  { key: 'i-44', label: '陆军战斗机', icon: 44 },
-  { key: 'i-45', label: '夜间战斗机', icon: 45 },
-  { key: 'i-46', label: '夜间攻击机', icon: 46 },
-  { key: 'i-47', label: '陆上反潜机', icon: 47 },
-  { key: 'i-48', label: '袭击机', icon: 48 },
-  { key: 'i-49', label: '大型陆上机', icon: 49 },
-  { key: 'i-50', label: '水上侦察机', icon: 50 },
-  { key: 'i-51', label: '水上侦察机二', icon: 51 },
-  { key: 'i-52', label: 'DD战车', icon: 52 },
-  { key: 'i-54', label: '油罐装备', icon: 54 },
-  { key: 'i-55', label: '气球', icon: 55 },
-  { key: 'i-56', label: '喷气战斗机', icon: 56 },
-  { key: 'i-57', label: '震电系飞机', icon: 57 },
-  { key: 'i-58', label: '飞机装备', icon: 58 },
-  { key: 'i-59', label: '航空装备', icon: 59 },
-  { key: 'i-60', label: '震电改', icon: 60 },
-];
-
-const EQUIP_GROUP_LABEL: Map<EquipTypeGroup, string> = (() => {
-  const m = new Map<EquipTypeGroup, string>();
-  for (const g of EQUIP_GROUPS) m.set(g.key, g.label);
-  m.set('other', '其他');
-  m.set('all', '全部');
-  return m;
-})();
-
-const EQUIP_GROUP_ICON: Map<EquipTypeGroup, number> = (() => {
-  const m = new Map<EquipTypeGroup, number>();
-  for (const g of EQUIP_GROUPS) m.set(g.key, g.icon);
-  m.set('other', 0);
-  m.set('all', 0);
-  return m;
-})();
-
-const TYPE_ORDER: string[] = (() => {
-  const out: string[] = [];
-  for (const g of EQUIP_GROUPS) out.push(g.key);
-  out.push('other');
-  return out;
-})();
-
 interface EquipStatusChipDef { key: EquipStatusFilter; label: string; }
 interface EquipSortChipDef { key: EquipSortKey; label: string; }
 
@@ -193,19 +102,6 @@ const COLOR_EQUIPPED = '#B2D8E8';
 const EQUIP_RENDER_BATCH_SIZE = 60;
 
 // ==================== Helpers ====================
-
-function groupForIcon(iconType: number): EquipTypeGroup {
-  const group = `i-${iconType}`;
-  return EQUIP_GROUP_LABEL.has(group) ? group : 'other';
-}
-
-function groupLabel(group: EquipTypeGroup): string {
-  return EQUIP_GROUP_LABEL.get(group) ?? '其他';
-}
-
-function groupIcon(group: EquipTypeGroup): number {
-  return EQUIP_GROUP_ICON.get(group) ?? 0;
-}
 
 function levelStars(level: number): string {
   if (level <= 0) return '★0';
@@ -297,10 +193,14 @@ export default struct EquipInfoPage {
   @Local private statusFilter: EquipStatusFilter = 'all';
   @Local private sortKey: EquipSortKey = 'master_asc';
 
+  private groups: EquipmentGroups = new EquipmentGroups();
+  @Local private loaded: boolean = false;
+  private generation: number = 0;
   private unsubscribe: (() => void) | null = null;
 
   aboutToAppear(): void {
-    this.reloadAll();
+    this.loaded = false;
+    void this.loadGroups(++this.generation);
     this.unsubscribe = subscribeGameState((changeType, _state) => {
       if (changeType === 'all' || changeType === 'ships' || changeType === 'lbas') {
         this.reloadAll(true);
@@ -309,27 +209,37 @@ export default struct EquipInfoPage {
   }
 
   aboutToDisappear(): void {
+    this.generation++;
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;
     }
   }
 
+  private async loadGroups(generation: number): Promise<void> {
+    const groups = await loadEquipmentGroups();
+    if (generation !== this.generation) return;
+    this.groups = groups;
+    this.loaded = true;
+    this.reloadAll();
+  }
+
   private reloadAll(keepBatch: boolean = false): void {
+    if (!this.loaded) return;
     const inventory = buildEquipInventory(getGameState().getState(), this.statusFilter);
     const rows: EquipInfoItem[] = [];
     for (const stock of inventory) {
       const masterId = stock.masterId;
       const equipType = getSlotItemMasterEquipType(masterId);
       const iconType = getSlotItemMasterIconType(masterId);
-      const group = groupForIcon(iconType);
+      const group = this.groups.inventoryKey(iconType);
       const item: EquipInfoItem = {
         stock,
         name: getSlotItemMasterName(masterId) || '未知装备',
         equipType,
         iconType,
         group,
-        groupLabel: groupLabel(group),
+        groupLabel: this.groups.label(group),
         armor: getSlotItemMasterArmor(masterId),
         fire: getSlotItemMasterFire(masterId),
         torp: getSlotItemMasterTorp(masterId),
@@ -366,7 +276,7 @@ export default struct EquipInfoPage {
       groups.add(item.group);
       matches.push(item);
     }
-    this.presentTypes = TYPE_ORDER.filter(c => groups.has(c));
+    this.presentTypes = this.groups.visible(groups);
     if (this.typeFilter !== 'all' && this.presentTypes.indexOf(this.typeFilter) < 0) {
       this.typeFilter = 'all';
     }
@@ -420,12 +330,12 @@ export default struct EquipInfoPage {
   @Builder
   private TypeChip(type: EquipTypeGroup) {
     Row({ space: 3 }) {
-      if (type !== 'all' && groupIcon(type) > 0) {
-        Image(equipLabel(groupIcon(type)))
+      if (type !== 'all' && this.groups.chipIcon(type) > 0) {
+        Image(equipLabel(this.groups.chipIcon(type)))
           .width(15)
           .height(15)
       }
-      Text(type === 'all' ? '全部' : groupLabel(type))
+      Text(this.groups.label(type))
         .fontSize(12)
         .fontColor(this.typeFilter === type ? COLOR_FG_CHIP_ACTIVE : COLOR_FG_CHIP)
         .fontWeight(this.typeFilter === type ? FontWeight.Medium : FontWeight.Regular)
@@ -500,7 +410,7 @@ export default struct EquipInfoPage {
           this.TypeChip('all')
           ForEach(this.presentTypes, (c: string) => {
             this.TypeChip(c)
-          }, (c: string) => `t-${c}`)
+          }, (c: string) => `t-${c}-${this.groups.label(c)}`)
         }
       }
       .scrollable(ScrollDirection.Horizontal)
@@ -682,7 +592,7 @@ export default struct EquipInfoPage {
 
       if (this.visibleEquips.length === 0) {
         Column() {
-          Text(this.allEquips.length === 0 ? '暂无装备数据' : '当前筛选下无匹配装备')
+          Text(!this.loaded ? '正在读取装备…' : this.allEquips.length === 0 ? '暂无装备数据' : '当前筛选下无匹配装备')
             .fontSize(13)
             .fontColor('#666')
         }

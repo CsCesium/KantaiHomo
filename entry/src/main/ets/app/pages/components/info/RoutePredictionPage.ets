@@ -1,4 +1,4 @@
-import { loadRoutes } from '../../../../features/referenceData';
+import { loadLoSBranches, loadRoutes } from '../../../../features/referenceData';
 import { Formation, FormationNameJP } from '../../../../domain/models/enums/battle';
 import { getCombinedFleetType, getGameServerUrl, getMapGauges, subscribeGameState } from '../../../../features/state';
 import { firstFleet } from '../../../../features/routePrediction/firstFleet';
@@ -66,7 +66,8 @@ export default struct RoutePredictionPage {
   private async load(): Promise<void> {
     this.error = '';
     try {
-      const atlas = await loadRoutes();
+      const loaded = await Promise.all([loadRoutes(), loadLoSBranches()]);
+      const atlas = loaded[0];
       if (!this.unsubscribe) return;
       this.atlas = atlas;
       await this.refresh();

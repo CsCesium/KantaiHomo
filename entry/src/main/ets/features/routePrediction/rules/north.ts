@@ -1,5 +1,5 @@
 import { RouteFleet } from '../fleet';
-import { Decision, first, go, scout, split, unknown } from '../decision';
+import { Decision, scoutBranch, first, go, scout, split, unknown } from '../decision';
 
 export function north(key: string, f: RouteFleet): Decision | undefined {
   const d = f.escorts;
@@ -101,7 +101,7 @@ export function north(key: string, f: RouteFleet): Decision | undefined {
       if (big || f.LHA || f.CL + f.CLT >= 4 || f.heavy >= 2) return go('E', '超出轻型编成上限');
       if (f.heavy) return split('E', 25, 'G', '重巡系 1 艘');
       return f.CL <= 2 ? go('G', '轻巡不超过 2 艘') : split('E', 15, 'G', '轻巡 3 艘');
-    case '3-5/G': return scout(f.adjusted, 4, 23, 28, 'I', 'K');
+    case '3-5/G': return scoutBranch(key, f, 'I', 'K');
     case '3-5/H':
       if (big >= 4 || (big >= 2 && f.LHA)) return go('J', '大型舰或扬陆舰限制');
       return scout(f.scores, 4, 35, 40, 'J', 'K');

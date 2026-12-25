@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "ships": {
+    "unconditional": [141, 478, 394, 893, 906, 681, 920, 562, 689, 596, 692, 628, 629, 726, 737, 1062, 1067, 624, 1040],
+    "standardExtra": [645, 650, 699, 900, 717, 1008],
+    "requireEmbarkedAttackAsw": [717, 1008],
+    "escortExcluded": [998, 738, 999, 739],
+    "specialCarrier": [380, 529, 381, 536, 382, 889, 646],
+    "lightCarrierExcluded": [508, 509],
+    "seaplaneOrDepthCharge": [411, 412, 748, 749],
+    "diveOrPatrol": [943, 948],
+    "seaplaneOrRotor": [916, 626],
+    "rotorCount": [554]
+  },
+  "equipment": {
+    "ka": [69, 324, 325],
+    "s51": [326, 327]
+  }
+}

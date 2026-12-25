@@ -1,5 +1,5 @@
 import { RouteFleet } from '../fleet';
-import { Decision, first, go, scout, split, three, unknown } from '../decision';
+import { Decision, branchScore, first, go, scout, split, three, unknown } from '../decision';
 
 export function islands(key: string, f: RouteFleet): Decision | undefined {
   const d = f.escorts;
@@ -134,9 +134,13 @@ export function islands(key: string, f: RouteFleet): Decision | undefined {
       if ((f.DD >= 4 && big <= 1) || (f.DD === 3 && f.CL && !big)) return go('I', '轻型驱逐护卫队');
       return scout(f.scores, 1, 35, 41, 'K', 'L');
     case '2-5/I': {
-      const score = f.scores[0];
-      if (score < 31 || score >= 34) return scout(f.scores, 1, 31, 34, 'H', 'O');
-      return split('O', score < 33 ? 35 : 65, 'H', '索敌 ×1 为 ' + score.toFixed(2) + '，31 至不足 34 随机');
+      const result = branchScore(key, f);
+      if (!result || result.rule.splitAt === undefined) return unknown('索敌分歧资料不可用', 'H', 'O');
+      const rule = result.rule;
+      const score = result.score;
+      if (score < rule.low || score >= rule.high) return scout(result.scores, rule.coefficient, rule.low, rule.high, 'H', 'O');
+      return split('O', score < result.rule.splitAt ? 35 : 65, 'H', '索敌 ×' + rule.coefficient + ' 为 ' +
+        score.toFixed(2) + '，' + rule.low + ' 至不足 ' + rule.high + ' 随机');
     }
     case '2-5/J': {
       if (f.scores[0] < 42) return go('H', '索敌 ×1 不足 42');

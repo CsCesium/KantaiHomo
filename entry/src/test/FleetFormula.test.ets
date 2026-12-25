@@ -5,6 +5,13 @@ import {
   getBranchCoefficient, getTPBreakdown, LoSFleetType, VictoryRank,
 } from '../main/ets/features/calc';
 
+import transport from '../main/resources/rawfile/data/transport_points.json';
+import { installTransportPoints } from '../main/ets/features/calc/transport/transportIndex';
+import { TransportTable } from '../main/ets/features/calc/transport/transportRules';
+import branches from '../main/resources/rawfile/data/los_branches.json';
+import { installLoSBranches } from '../main/ets/features/calc/los/branchIndex';
+import { LoSBranchTable } from '../main/ets/features/calc/los/branchRules';
+
 export default function fleetFormulaTest(): void {
   describe('fleetFormulas', () => {
     it('uses equipment type and counts patrol improvements even at zero base LoS', 0, () => {
@@ -15,6 +22,10 @@ export default function fleetFormulaTest(): void {
       expect(calcEquipLoSInfo(257, 8, 4, 0).rawContribution).assertEqual(3.2);
       expect(calcEquipLoSInfo(138, 41, 12, 4).improvementCoefficient).assertEqual(1.2);
       expect(calcEquipLoSInfo(101, 33, 0, 4).rawContribution).assertEqual(0);
+    });
+
+    it('reads the same node coefficients as the bundled route table', 0, () => {
+      installLoSBranches(JSON.parse(JSON.stringify(branches)) as LoSBranchTable);
       expect(getBranchCoefficient('5-2', 'F')).assertEqual(2);
       expect(getBranchCoefficient('6-2', 'I')).assertEqual(3);
     });
@@ -32,6 +43,7 @@ export default function fleetFormulaTest(): void {
     });
 
     it('uses live transport equipment classes and counts embedded landing craft once', 0, () => {
+      installTransportPoints(JSON.parse(JSON.stringify(transport)) as TransportTable);
       const types = new Map<number, number>([[9999, 24]]);
       const kinu = calcShipTP(1, 487, 3, [9999], false, false, 'Kinu', types);
       const tender = calcShipTP(2, 1, 20, [408, 525]);
@@ -51,6 +63,7 @@ export default function fleetFormulaTest(): void {
     });
 
     it('rounds A victory once after summing and preserves exact multiples', 0, () => {
+      installTransportPoints(JSON.parse(JSON.stringify(transport)) as TransportTable);
       expect(calcTPForVictory(90, VictoryRank.A)).assertEqual(63);
       expect(calcTPNeededToOneClear(63, VictoryRank.A)).assertEqual(90);
       expect(calcTPForVictory(90, VictoryRank.B)).assertEqual(0);

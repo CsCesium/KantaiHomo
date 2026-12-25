@@ -2,12 +2,20 @@ import { ImprovementFile, natural } from '../../domain/models/remodel';
 import { download, encode, pruneObjects, readBytes, replaceBytes, utf8 } from '../../infra/referenceData';
 import type { QuestTables } from '../quests/tables';
 import type { EquipmentRules } from '../panel/equipmentRules';
+import type { EquipmentDisplayTable } from '../panel/equipmentDisplayRules';
+import type { OpeningAswTable } from '../panel/openingAswRules';
+import type { AaciShipTable } from '../calc/aaci/shipRules';
+import type { AaciParameterTable } from '../calc/aaci/parameterRules';
+import type { SpecialAttackTable } from '../calc/rate/specialAttackRules';
+import type { LoSBranchTable } from '../calc/los/branchRules';
+import type { TransportTable } from '../calc/transport/transportRules';
 import type { ExpeditionTable } from '../expedition/expeditionRules';
 import type { RouteAtlas } from '../routePrediction/model';
 import type { AvatarIndex } from '../game/avatarIndex';
 import { authenticate, BETA_ROOT, Channel, checkCandidate, Manifest, MANIFEST_URL, MAX_MANIFEST,
   GroupName, readChannel, selectGroup, verifyAvatarIndex, verifyEquipment, verifyExpeditions, verifyQuests,
-  verifyRoutes, verifyTable } from './manifest';
+  verifyAaciParameters, verifyAaciShips, verifyEquipmentDisplay, verifyOpeningAsw, verifyLoSBranches, verifyRoutes,
+  verifySpecialAttacks, verifyTransportPoints, verifyTable } from './manifest';
 
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
 const RETRY_DELAY = 5 * 60 * 1000;
@@ -42,7 +50,7 @@ async function fetchChannel(): Promise<Channel> {
   return readChannel(utf8(await download(MANIFEST_URL, MAX_MANIFEST)));
 }
 
-class ReferenceStore<T> {
+export class ReferenceStore<T> {
   readonly name: GroupName;
   private verify: (manifest: Manifest, bytes: Uint8Array) => Promise<T>;
   private dir: string;
@@ -274,6 +282,48 @@ export class QuestStore extends ReferenceStore<QuestTables> {
 export class EquipmentStore extends ReferenceStore<EquipmentRules> {
   constructor(filesDir: string, versionCode: number) {
     super(filesDir, versionCode, 'equipment', verifyEquipment);
+  }
+}
+
+export class EquipmentDisplayStore extends ReferenceStore<EquipmentDisplayTable> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'equipmentDisplay', verifyEquipmentDisplay);
+  }
+}
+
+export class OpeningAswStore extends ReferenceStore<OpeningAswTable> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'openingAsw', verifyOpeningAsw);
+  }
+}
+
+export class AaciShipStore extends ReferenceStore<AaciShipTable> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'aaciShips', verifyAaciShips);
+  }
+}
+
+export class AaciParameterStore extends ReferenceStore<AaciParameterTable> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'aaciParameters', verifyAaciParameters);
+  }
+}
+
+export class SpecialAttackStore extends ReferenceStore<SpecialAttackTable> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'specialAttacks', verifySpecialAttacks);
+  }
+}
+
+export class LoSBranchStore extends ReferenceStore<LoSBranchTable> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'losBranches', verifyLoSBranches);
+  }
+}
+
+export class TransportStore extends ReferenceStore<TransportTable> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'transportPoints', verifyTransportPoints);
   }
 }
 
