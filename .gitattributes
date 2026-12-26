@@ -1,1 +1,15 @@
 *.sh text eol=lf
+
+# The downloadable source needs only the app, its build inputs and public documentation.
+/.github export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/entry/.gitignore export-ignore
+/dist export-ignore
+/scripts export-ignore
+/package.json export-ignore
+/package-lock.json export-ignore
+/code-linter.json5 export-ignore
+/entry/src/test export-ignore
+/entry/src/ohosTest export-ignore
+/entry/src/mock export-ignore

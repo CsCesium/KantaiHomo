@@ -8,7 +8,7 @@ if ($profile -cnotmatch 'export const BUNDLED_AVATARS = false;') {
 }
 $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $hap).Path)
 try {
-    & "$PSScriptRoot/check-lite-resources.ps1" -Archive $zip
+    & "$PSScriptRoot/check-lite-resources.ps1" -Archive $zip -Mode release
     $reader = [System.IO.StreamReader]::new($zip.GetEntry('module.json').Open())
     try {
         $app = ($reader.ReadToEnd() | ConvertFrom-Json).app

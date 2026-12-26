@@ -13,8 +13,18 @@ import type { EquipmentRules } from '../../../main/ets/features/panel/equipmentR
 import { validateQuestTables } from '../../../main/ets/features/quests/tables';
 import { QuestCounter } from '../../../main/ets/features/quests/counter';
 import { authenticate, checkCandidate, parseRouteAtlas, readChannel } from '../../../main/ets/features/referenceData/manifest';
-import { RemodelStore, RouteConfigStore } from '../../../main/ets/features/referenceData/store';
+import { EquipmentStore, refreshAll, RemodelStore, RouteConfigStore } from '../../../main/ets/features/referenceData/store';
 import { SIGNED_BETA_V1 } from './betaFixture';
+
+// Recreate an installed r1 from the signed fixture and the matching fallback in this build.
+async function seedRemodelV1(dir: string): Promise<void> {
+  const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
+  const bundled = parseRemodel(utf8(await context.resourceManager.getRawFileContent('data/improvement.json')));
+  expect(bundled.count).assertEqual(372);
+  const manifest = await authenticate(SIGNED_BETA_V1, 1000011);
+  await replaceBytes(dir + 'objects/' + manifest.object.sha256, encode(JSON.stringify(bundled)));
+  await replaceBytes(dir + 'active.json', encode(JSON.stringify({ envelope: SIGNED_BETA_V1, checkedAt: 0 })));
+}
 
 export default function referenceDataTest() {
   describe('ReferenceData', () => {
@@ -127,18 +137,13 @@ export default function referenceDataTest() {
     it('restores a verified snapshot offline and rejects corrupt cache files', 0, async () => {
       // The test ability runs separately from EntryAbility. Only use its own fresh temp directory.
       const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
-      // The installed app may already have selected a newer Beta table.
-      const bundled = parseRemodel(utf8(await context.resourceManager.getRawFileContent('data/improvement.json')));
-      expect(bundled.count).assertEqual(372);
       const manifest = await authenticate(SIGNED_BETA_V1, 1000011);
       const root = await fs.mkdtemp(context.cacheDir + '/a4-cache-XXXXXX');
       const dir = root + '/reference-data/beta/v1/';
       const object = dir + 'objects/' + manifest.object.sha256;
       const index = encode(JSON.stringify({ envelope: SIGNED_BETA_V1, checkedAt: 0 }));
       try {
-        // Beta r1 was signed over the compact form of the original bundled fallback.
-        await replaceBytes(object, encode(JSON.stringify(bundled)));
-        await replaceBytes(dir + 'active.json', index);
+        await seedRemodelV1(dir);
         const store = new RemodelStore(root, 1000011);
         const cold = await store.snapshot();
         expect(cold?.data.count).assertEqual(372);
@@ -178,5 +183,66 @@ export default function referenceDataTest() {
         await fs.rmdir(root);
       }
     });
+
+    // Opt in only while the public channel serves the two-group r2 pilot.
+    const params = abilityDelegatorRegistry.getArguments().parameters;
+    if (params['-s e7Pilot'] === '1' || params['e7Pilot'] === '1') {
+      it('upgrades cached r1 to r2 and repairs only equipment on the public channel', 0, async () => {
+        const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
+        const root = await fs.mkdtemp(context.cacheDir + '/equipment-pilot-XXXXXX');
+        const dir = root + '/reference-data/beta/v1/';
+        try {
+          await seedRemodelV1(dir);
+          const remodel = new RemodelStore(root, 1000011);
+          const equipment = new EquipmentStore(root, 1000011);
+          const r1 = (await remodel.snapshot())!;
+          expect(r1.manifest.revision).assertEqual(1);
+          expect((await equipment.snapshot()) === null).assertTrue();
+          const original = dir + 'objects/' + r1.manifest.object.sha256;
+          const inode = (await fs.stat(original)).ino;
+
+          await refreshAll([remodel, equipment]);
+          const r2 = (await remodel.snapshot())!;
+          const rules = (await equipment.snapshot())!;
+          expect(r2.manifest.revision).assertEqual(2);
+          expect(r2.manifest.object.sha256).assertEqual(r1.manifest.object.sha256);
+          expect(rules.manifest.digest).assertEqual(r2.manifest.digest);
+          expect(Object.keys(r2.manifest.groups).length).assertEqual(2);
+          expect(rules.manifest.object.bytes).assertEqual(1171);
+          expect(rules.data.version).assertEqual(2);
+          expect(Object.keys(rules.data.equipmentGroups).length).assertEqual(7);
+          const panel = new EquipmentIndex(rules.data);
+          expect(panel.depthCharge(226)).assertTrue();
+          expect(panel.depthCharge(44)).assertFalse();
+          expect(panel.resistanceType(561, 0, 0, '')).assertEqual(5);
+
+          // Reopen from disk and exercise local switching without any refresh calls.
+          const cold = new EquipmentStore(root, 1000011);
+          expect((await cold.snapshot())?.manifest.digest).assertEqual(r2.manifest.digest);
+          expect(cold.due()).assertFalse();
+          await cold.rollback(2, 0);
+          const held = new EquipmentStore(root, 1000011);
+          expect((await held.snapshot()) === null).assertTrue();
+          expect((await held.status()).skippedRevision).assertEqual(2);
+          expect((await new RemodelStore(root, 1000011).snapshot())?.manifest.revision).assertEqual(2);
+          await held.resume(2);
+          expect((await held.snapshot())?.manifest.digest).assertEqual(r2.manifest.digest);
+
+          const object = dir + 'equipment/objects/' + rules.manifest.object.sha256;
+          await replaceBytes(object, encode('truncated'));
+          const damaged = new EquipmentStore(root, 1000011);
+          expect((await damaged.snapshot()) === null).assertTrue();
+          expect((await damaged.status()).pendingRevision).assertEqual(2);
+          expect(damaged.due()).assertTrue();
+          await refreshAll([remodel, damaged]);
+          const repaired = (await new EquipmentStore(root, 1000011).snapshot())!;
+          expect(repaired.manifest.digest).assertEqual(r2.manifest.digest);
+          expect(JSON.stringify(repaired.data)).assertEqual(JSON.stringify(rules.data));
+          expect((await fs.stat(original)).ino).assertEqual(inode);
+        } finally {
+          await fs.rmdir(root);
+        }
+      });
+    }
   });
 }

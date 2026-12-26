@@ -13,8 +13,26 @@
 !/docs/releasenote/
 /docs/releasenote/*
 !/docs/releasenote/RELEASE_NOTES-*.md
-build-profile.json5
+/build-profile.json5
 RELEASE_NOTES.md
+
+# Local development notes, reports and private resource checks
+/AGENTS.md
+/CLAUDE.md
+/.github/CI.md
+/.github/REFERENCE_DATA.md
+/RESOURCE_UPDATES.md
+/entry/src/main/ets/**/*.md
+/entry/src/main/resources/rawfile/test/
+/reports/
+/coverage/
+*.log
+/scripts/audit-game-resources.mjs
+/scripts/ci/build-avatar-lite.ps1
+/scripts/ci/review-avatar-sources.mjs
+/scripts/ci/check-reference-device.ps1
+/scripts/ci/check-reference-preview.mjs
+/scripts/ci/check-reference-release.ps1
 
 # OHOS signing
 .ci/
@@ -33,5 +51,6 @@ signing/
 /dist/*
 !/dist/generate-checksum.sh
 **/build/
-.github/REFERENCE_DATA.md
-RESOURCE_UPDATES.md
+*.hap
+*.app
+*.hsp

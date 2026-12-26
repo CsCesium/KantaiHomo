@@ -68,26 +68,16 @@ export default struct ShipBannerBlock {
 
   build() {
     Stack() {
-      // 第 1 层：背景图。优先使用真实 remodel 舰图（基于
-      // SuffixUtil.create(masterId, 'ship_remodel') 计算的 cipher URL），
-      // 资源不可用或加载失败时回退到内置测试 banner。
-      if (this.showAvatar) {
-        if (this.shouldUseRealRemodel) {
-          Image(this.remodelUrl)
-            .width('100%')
-            .height('100%')
-            .objectFit(ImageFit.Cover)
-            .borderRadius(ShipDiems.SHIP_BANNER_RADIUS)
-            .onError(() => {
-              this.failedRemodelUrl = this.remodelUrl;
-            })
-        } else {
-          Image($rawfile('test/remodel.png'))
-            .width('100%')
-            .height('100%')
-            .objectFit(ImageFit.Cover)
-            .borderRadius(ShipDiems.SHIP_BANNER_RADIUS)
-        }
+      // 无法加载舰图时沿用隐藏舰图的底色，让舰名和状态保持可读。
+      if (this.showAvatar && this.shouldUseRealRemodel) {
+        Image(this.remodelUrl)
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Cover)
+          .borderRadius(ShipDiems.SHIP_BANNER_RADIUS)
+          .onError(() => {
+            this.failedRemodelUrl = this.remodelUrl;
+          })
       } else {
         Row()
           .width('100%')

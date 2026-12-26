@@ -13,6 +13,9 @@
   "buildOptionSet": [
     {
       "name": "release",
+      "resOptions": {
+        "ignoreResourcePattern": ["**/.*", "avatar", "debug_db"]
+      },
       "arkOptions": {
         "obfuscation": {
           "ruleOptions": {

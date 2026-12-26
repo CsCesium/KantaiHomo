@@ -142,6 +142,11 @@ function harness(t, bundledAvatars = true) {
           const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
           return { responseCode: response.status, result: await response.arrayBuffer() };
         }
+        if (state.preview) {
+          const contents = state.preview.get(url);
+          assert(contents && contents.length <= options.maxLimit, 'Unexpected preview request ' + url);
+          return { responseCode: 200, result: Uint8Array.from(contents).buffer };
+        }
         if (state.wait) await state.wait;
         if (!state.release) throw new Error('offline');
         const { bytes, hash, envelope } = state.release;
@@ -1934,52 +1939,267 @@ test('bad display data cannot replace the last good table or block remodel updat
   assert.equal((await openApp().referenceStatus()).equipmentDisplay.source, '随包');
 });
 
-function equipmentRelease(revision, edit = () => {}, editGroup = () => {}) {
+function equipmentObject(edit = () => {}, editGroup = () => {}) {
   const data = structuredClone(equipmentRules.bundledEquipmentRules(originalEquipment));
   edit(data);
   const rules = Buffer.from(JSON.stringify(data));
   const equipmentHash = sha(rules);
-  const release = makeRelease(revision, 0, payload => {
-    const group = { schema: 1, requires: ['equipment.v1'], minVersionCode: version,
-      sourceVersion: String(data.version), objects: { classification: { bytes: rules.length, sha256: equipmentHash } } };
-    editGroup(group);
-    payload.groups.equipment = group;
-  });
+  const group = { schema: 1, requires: ['equipment.v1'], minVersionCode: version,
+    sourceVersion: String(data.version), objects: { classification: { bytes: rules.length, sha256: equipmentHash } } };
+  editGroup(group);
+  return { group, rules, equipmentHash };
+}
+
+function equipmentRelease(revision, edit, editGroup) {
+  const { group, rules, equipmentHash } = equipmentObject(edit, editGroup);
+  const release = makeRelease(revision, 0, payload => { payload.groups.equipment = group; });
   return { ...release, rules, equipmentHash };
 }
 
-// The mock runs in ordinary CI. The two opt-in modes use the app's pinned key and
-// exercise a signed r1 cache against either the local signing host or public Pages.
-async function verifyEquipmentUpgrade(t, mode) {
+// Simulate the previous, already-installed revision. The opt-in modes authenticate
+// archived and downloaded envelopes using the real app key, including after expiry.
+async function seedPilotCache(dir, manifest, previous) {
+  const envelope = previous === 1 ? JSON.stringify(first) :
+    compile('../../ohosTest/ets/test/betaFixture')['SIGNED_BETA_V' + previous];
+  async function seed(name, folder, data) {
+    const record = await manifest.authenticate(envelope, version, name);
+    assert.equal(record.revision, previous);
+    const bytes = Buffer.from(JSON.stringify(data));
+    assert.equal(sha(bytes), record.object.sha256, 'r' + previous + ' cache requires the original ' + name + ' table');
+    fs.mkdirSync(path.join(folder, 'objects'), { recursive: true });
+    fs.writeFileSync(path.join(folder, 'objects', record.object.sha256), bytes);
+    fs.writeFileSync(path.join(folder, 'active.json'), JSON.stringify({ envelope, checkedAt: 0 }));
+  }
+  await seed('remodel', dir, source);
+  if (previous >= 2) await seed('equipment', path.join(dir, 'equipment'), equipmentRules.bundledEquipmentRules(originalEquipment));
+  if (previous >= 3) await seed('expeditions', path.join(dir, 'expeditions'), expeditionTable);
+  if (previous >= 4) {
+    const panels = { equipmentDisplay: displayTable, openingAsw: aswTable, aaciShips: aaciTable, aaciParameters: parameterTable };
+    for (const [name, data] of Object.entries(panels)) await seed(name, path.join(dir, name), data);
+  }
+}
+
+test('the pinned key restores both public r2 groups offline', async t => {
+  const { state, openApp, dir, manifest } = harness(t, false);
+  state.realKey = true;
+  await seedPilotCache(dir, manifest, 2);
+  const status = await openApp().referenceStatus();
+  assert.equal(status.source, 'Beta r2');
+  assert.equal(status.equipment.source, 'Beta r2');
+  assert.equal(status.expeditions.source, '随包');
+  assert.deepEqual(state.requests, []);
+});
+
+async function pilotNetwork(t, mode) {
+  if (mode === 'live') return { live: true };
+  assert.equal(mode, 'local');
+  const repo = path.resolve(process.env.KH_RESOURCE_REPO);
+  const { loopback } = await import(require('node:url').pathToFileURL(path.join(repo, 'scripts/loopback.mjs')).href);
+  const local = await loopback(path.join(repo, '.beta/site'));
+  t.after(() => local.server.close());
+  return { loopback: local };
+}
+
+test('the pinned key restores all three public r3 groups offline', async t => {
+  const { state, openApp, dir, manifest } = harness(t, false);
+  state.realKey = true;
+  await seedPilotCache(dir, manifest, 3);
+  const info = await openApp().referenceStatus();
+  for (const group of [info, info.equipment, info.expeditions]) assert.equal(group.source, 'Beta r3');
+  assert.deepEqual(state.requests, []);
+});
+
+// The preview uses the sibling publisher and disposable test key. Signed local
+// and live runs always use the unmodified public key shipped with the app.
+async function previewNetwork(names, revision) {
+  const fromRepo = name => import(require('node:url').pathToFileURL(
+    path.resolve(process.env.KH_RESOURCE_REPO, 'scripts', name + '.mjs')).href);
+  const { readBetaSources } = await fromRepo('beta-sources');
+  const { makeGroupPayload } = await fromRepo('manifest');
+  const { data, ...groups } = await readBetaSources(names);
+  const { objects, payload } = makeGroupPayload(data, 'beta', revision, Date.now(), groups);
+  const preview = new Map(objects.map(bytes => [base + 'objects/sha256/' + sha(bytes), bytes]));
+  preview.set(manifestUrl, Buffer.from(JSON.stringify({
+    keyId: first.keyId, payloadBase64: payload.toString('base64'),
+    signatureBase64: crypto.sign('sha256', payload, keys.privateKey).toString('base64'),
+  })));
+  return { preview };
+}
+
+const r4Groups = ['remodel', 'equipment', 'expeditions', 'equipmentDisplay', 'openingAsw', 'aaciShips', 'aaciParameters'];
+const addedInR5 = ['quests', 'routes', 'specialAttacks', 'losBranches', 'transportPoints', 'damageScenarios', 'routeConfig'];
+const allGroups = [...r4Groups, ...addedInR5];
+
+test('the pinned key restores seven public r4 groups without the network', async t => {
+  const { state, openApp, dir, manifest } = harness(t, false);
+  state.realKey = true;
+  await seedPilotCache(dir, manifest, 4);
+  const info = await openApp().referenceStatus();
+  for (const name of r4Groups) assert.equal((name === 'remodel' ? info : info[name]).source, 'Beta r4', name);
+  for (const name of addedInR5) assert.equal(info[name].source, '随包', name);
+  assert.deepEqual(state.requests, []);
+});
+
+async function verifyFullRollout(t, mode) {
   const { state, openApp, restart, dir, manifest } = harness(t, false);
-  const network = {};
-  if (mode === 'mock') {
-    state.release = makeRelease(1);
-    await restart().refresh();
-    network.release = equipmentRelease(2);
+  let network;
+  if (mode === 'preview') {
+    Object.assign(state, await previewNetwork(r4Groups, 4));
+    const initial = openApp();
+    await initial.checkReferenceNow();
+    assert.equal(initial.referenceFailed(), false);
+    state.preview = null;
+    network = await previewNetwork(allGroups, 5);
   } else {
     state.realKey = true;
-    const envelope = JSON.stringify(first);
-    const r1 = await manifest.authenticate(envelope, version);
-    const bytes = Buffer.from(JSON.stringify(source));
-    assert.equal(sha(bytes), r1.object.sha256, 'r1 cache requires the original remodel table');
-    fs.mkdirSync(path.join(dir, 'objects'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'objects', r1.object.sha256), bytes);
-    fs.writeFileSync(path.join(dir, 'active.json'), JSON.stringify({ envelope, checkedAt: 0 }));
-    if (mode === 'local') {
-      const repo = path.resolve(process.env.KH_RESOURCE_REPO);
-      const { loopback } = await import(require('node:url').pathToFileURL(path.join(repo, 'scripts/loopback.mjs')).href);
-      network.loopback = await loopback(path.join(repo, '.beta/site'));
-      t.after(() => network.loopback.server.close());
-    } else {
-      assert.equal(mode, 'live');
-      network.live = true;
-    }
+    await seedPilotCache(dir, manifest, 4);
+    network = await pilotNetwork(t, mode);
+  }
+  const app = openApp();
+  assert.equal((await app.referenceStatus()).revision, 4);
+  async function refresh(client, requested) {
+    state.requests.length = 0;
+    Object.assign(state, network);
+    await client.checkReferenceNow();
+    state.preview = state.loopback = null;
+    state.live = false;
+    assert.equal(client.referenceFailed(), false);
+    const record = (await restart().snapshot()).manifest;
+    assert.equal(record.revision, 5);
+    assert.deepEqual(Object.keys(record.groups).sort(), [...allGroups].sort());
+    const urls = requested.map(name => base + 'objects/sha256/' + Object.values(record.groups[name].objects)[0].sha256);
+    assert.deepEqual([...state.requests].sort(), [manifestUrl, ...urls].sort());
+    return record;
+  }
+  const active = await refresh(app, addedInR5);
+  const cold = openApp();
+  await automaticCheck(cold);
+  const info = await cold.referenceStatus();
+  for (const name of allGroups) assert.equal((name === 'remodel' ? info : info[name]).source, 'Beta r5', name);
+  assert.equal(info.avatars.source, '舰名');
+  const quests = await cold.loadQuestTables();
+  const license = fs.readFileSync(path.join(main, 'resources/rawfile/data/quest_goals.LICENSE.txt'), 'utf8');
+  assert.equal(quests.license.replaceAll('\r\n', '\n'), license.replaceAll('\r\n', '\n'));
+  assert.equal(quests.goals.quests.length, 425);
+  assert.equal(quests.formations.length, 348);
+  assert.equal((await cold.loadRoutes()).maps.length, 37);
+  assert(await cold.loadSpecialAttacks());
+  assert(await cold.loadLoSBranches());
+  assert(await cold.loadTransportPoints());
+  assert(await cold.loadDamageScenarios());
+  assert(await cold.loadRouteConfig());
+
+  await cold.rollbackReference(5, 0, 'quests');
+  const held = openApp();
+  const heldInfo = await held.referenceStatus();
+  assert.equal(heldInfo.quests.source, '随包');
+  assert.equal(heldInfo.routes.source, 'Beta r5');
+  await held.resumeReference(5, 'quests');
+  assert.equal((await openApp().referenceStatus()).quests.source, 'Beta r5');
+  assert.equal(state.requests.length, 8, 'reopening and changing local selections must not download');
+
+  const hash = active.groups.routes.objects.atlas.sha256;
+  fs.writeFileSync(path.join(dir, 'routes/objects', hash), 'truncated');
+  const damaged = openApp();
+  const status = await damaged.referenceStatus();
+  assert.equal(status.routes.meta.pendingRevision, 5);
+  assert.equal(status.routes.source, '随包');
+  assert.equal(status.quests.source, 'Beta r5');
+  await refresh(damaged, ['routes']);
+  assert.equal((await openApp().referenceStatus()).routes.source, 'Beta r5');
+}
+
+if (process.env.KH_RESOURCE_REPO) {
+  test('full rollout preview adds seven groups to r4, switches offline and repairs only routes',
+    t => verifyFullRollout(t, 'preview'));
+}
+if (process.env.KH_FULL_ROLLOUT) {
+  const mode = process.env.KH_FULL_ROLLOUT;
+  assert(['local', 'live'].includes(mode), 'KH_FULL_ROLLOUT must be local or live');
+  test('signed full rollout over HTTPS (' + mode + ')', t => verifyFullRollout(t, mode));
+}
+
+async function verifyPanelUpgrade(t, mode) {
+  const { state, openApp, restart, dir, manifest } = harness(t, false);
+  const names = ['equipmentDisplay', 'openingAsw', 'aaciShips', 'aaciParameters'];
+  const all = ['remodel', 'equipment', 'expeditions', ...names];
+  const network = {};
+  if (mode === 'preview') {
+    state.release = expeditionRelease(3, undefined, undefined, true);
+    await openApp().checkReferenceNow();
+    state.release = null;
+    Object.assign(network, await previewNetwork(all, 4));
+  } else {
+    state.realKey = true;
+    await seedPilotCache(dir, manifest, 3);
+    Object.assign(network, await pilotNetwork(t, mode));
+  }
+
+  const app = openApp();
+  const old = await app.referenceStatus();
+  assert.equal(old.expeditions.source, 'Beta r3');
+  for (const name of names) assert.equal(old[name].source, '随包');
+  state.requests.length = 0;
+  Object.assign(state, network);
+  await app.checkReferenceNow();
+  state.live = false;
+  state.preview = state.loopback = state.release = null;
+  assert.equal(app.referenceFailed(), false);
+  const record = (await restart().snapshot()).manifest;
+  assert.equal(record.revision, 4);
+  assert.deepEqual(Object.keys(record.groups).sort(), all.sort());
+  const urls = names.map(name => base + 'objects/sha256/' + Object.values(record.groups[name].objects)[0].sha256);
+  assert.deepEqual([...state.requests].sort(), [manifestUrl, ...urls].sort());
+
+  const cold = openApp();
+  await automaticCheck(cold);
+  const installed = await cold.referenceStatus();
+  for (const name of names) assert.equal(installed[name].source, 'Beta r4');
+  assert.equal(installed.avatars.source, '舰名');
+  assert.equal(installed.quests.source, '随包');
+  const display = await cold.loadEquipmentGroups();
+  for (const { icon, label } of displayTable.groups) assert.equal(display.label(display.inventoryKey(icon)), label);
+  assert(await cold.loadOpeningAsw());
+  assert(await cold.loadAaciData());
+  await cold.rollbackReference(4, 0, 'equipmentDisplay');
+  const held = openApp();
+  const status = await held.referenceStatus();
+  assert.equal(status.equipmentDisplay.source, '随包');
+  for (const name of names.slice(1)) assert.equal(status[name].source, 'Beta r4');
+  await held.resumeReference(4, 'equipmentDisplay');
+  assert.equal((await openApp().referenceStatus()).equipmentDisplay.source, 'Beta r4');
+  assert.equal(state.requests.length, 5, 'offline activation and local switching should reuse cached tables');
+}
+
+if (process.env.KH_RESOURCE_REPO) {
+  test('panel preview upgrades r3 to r4 with four new objects', t => verifyPanelUpgrade(t, 'preview'));
+}
+if (process.env.KH_PANEL_PILOT) {
+  const mode = process.env.KH_PANEL_PILOT;
+  assert(['local', 'live'].includes(mode), 'KH_PANEL_PILOT must be local or live');
+  test('signed panel pilot over HTTPS (' + mode + ')', t => verifyPanelUpgrade(t, mode));
+}
+
+async function verifyPilotUpgrade(t, mode, group) {
+  const { state, openApp, restart, dir, manifest } = harness(t, false);
+  const expeditions = group === 'expeditions';
+  const revision = expeditions ? 3 : 2;
+  const label = 'Beta r' + revision;
+  const network = {};
+  if (mode === 'mock') {
+    state.release = expeditions ? equipmentRelease(2) : makeRelease(1);
+    await openApp().checkReferenceNow();
+    network.release = expeditions ? expeditionRelease(3, undefined, undefined, true) : equipmentRelease(2);
+  } else {
+    state.realKey = true;
+    await seedPilotCache(dir, manifest, revision - 1);
+    Object.assign(network, await pilotNetwork(t, mode));
   }
   const app = openApp();
   const before = await app.referenceStatus();
-  assert.equal(before.source, 'Beta r1');
-  assert.equal(before.equipment.source, '随包');
+  assert.equal(before.source, 'Beta r' + (revision - 1));
+  if (expeditions) assert.equal(before.equipment.source, 'Beta r2');
+  assert.equal(before[group].source, '随包');
   const upgrade = async client => {
     state.requests.length = 0;
     Object.assign(state, network);
@@ -1988,54 +2208,61 @@ async function verifyEquipmentUpgrade(t, mode) {
     state.live = false;
     assert.equal(client.referenceFailed(), false);
     const record = (await restart().snapshot()).manifest;
-    assert.equal(record.revision, 2);
-    assert.deepEqual(Object.keys(record.groups).sort(), ['equipment', 'remodel']);
-    for (const name of ['remodel', 'equipment']) {
+    assert.equal(record.revision, revision);
+    const expected = expeditions ? ['equipment', 'expeditions', 'remodel'] : ['equipment', 'remodel'];
+    assert.deepEqual(Object.keys(record.groups).sort(), expected);
+    for (const name of expected) {
       await assert.rejects(manifest.authenticate(record.envelope, 1000010, name), /Incompatible/);
     }
-    const info = record.groups.equipment.objects.classification;
+    const info = record.groups[group].objects[expeditions ? 'requirements' : 'classification'];
     assert.deepEqual(state.requests, [manifestUrl, base + 'objects/sha256/' + info.sha256]);
-    const file = path.join(dir, 'equipment/objects', info.sha256);
+    const file = path.join(dir, group, 'objects', info.sha256);
     const bytes = fs.readFileSync(file);
     assert.equal(sha(bytes), info.sha256);
     assert.equal(bytes.length, info.bytes);
-    assert.deepEqual(JSON.parse(bytes), JSON.parse(JSON.stringify(equipmentRules.bundledEquipmentRules(originalEquipment))));
+    const table = expeditions ? expeditionTable : equipmentRules.bundledEquipmentRules(originalEquipment);
+    assert.deepEqual(JSON.parse(bytes), JSON.parse(JSON.stringify(table)));
     return file;
   };
   const file = await upgrade(app);
-  assert.equal((await app.referenceStatus()).equipment.next, 'Beta r2');
+  assert.equal((await app.referenceStatus())[group].next, label);
   const offline = openApp();
   await automaticCheck(offline);
   await offline.loadEquipmentClassification();
+  if (expeditions) assert.equal((await offline.loadExpeditions()).missions.length, 65);
   const installed = await offline.referenceStatus();
-  assert.equal(installed.equipment.source, 'Beta r2');
+  assert.equal(installed[group].source, label);
+  assert.equal(installed.equipment.source, label);
   assert.equal(installed.quests.source, '随包');
   assert.equal(installed.avatars.source, '舰名');
-  await offline.rollbackReference(2, 0, 'equipment');
+  await offline.rollbackReference(revision, 0, group);
   const held = openApp();
   const fallback = await held.referenceStatus();
-  assert.equal(fallback.equipment.source, '随包');
-  assert.equal(fallback.source, 'Beta r2');
-  await held.resumeReference(2, 'equipment');
-  assert.equal((await openApp().referenceStatus()).equipment.source, 'Beta r2');
+  assert.equal(fallback[group].source, '随包');
+  assert.equal(fallback.source, label);
+  if (expeditions) assert.equal(fallback.equipment.source, label);
+  await held.resumeReference(revision, group);
+  assert.equal((await openApp().referenceStatus())[group].source, label);
   assert.equal(state.requests.length, 2, 'offline restart, rollback and resume must not download');
 
   fs.writeFileSync(file, 'corrupt');
   const damaged = openApp();
   const status = await damaged.referenceStatus();
-  assert.equal(status.equipment.source, '随包');
-  assert.equal(status.equipment.meta.pendingRevision, 2);
-  assert.equal(status.source, 'Beta r2');
+  assert.equal(status[group].source, '随包');
+  assert.equal(status[group].meta.pendingRevision, revision);
+  assert.equal(status.source, label);
   assert.equal(await upgrade(damaged), file);
-  assert.equal((await openApp().referenceStatus()).equipment.source, 'Beta r2');
+  assert.equal((await openApp().referenceStatus())[group].source, label);
 }
 
-test('lite r1 to r2 fetches only equipment and repairs it independently', t => verifyEquipmentUpgrade(t, 'mock'));
-
-if (process.env.KH_EQUIPMENT_PILOT) {
-  const mode = process.env.KH_EQUIPMENT_PILOT;
-  assert(['local', 'live'].includes(mode), 'KH_EQUIPMENT_PILOT must be local or live');
-  test('signed equipment pilot over HTTPS (' + mode + ')', t => verifyEquipmentUpgrade(t, mode));
+for (const [group, key, previous] of [['equipment', 'KH_EQUIPMENT_PILOT', 1], ['expeditions', 'KH_EXPEDITION_PILOT', 2]]) {
+  const mode = process.env[key];
+  test(`lite r${previous} to r${previous + 1} fetches only ${group} and repairs it independently`,
+    t => verifyPilotUpgrade(t, 'mock', group));
+  if (mode) {
+    assert(['local', 'live'].includes(mode), key + ' must be local or live');
+    test(`signed ${group} pilot over HTTPS (${mode})`, t => verifyPilotUpgrade(t, mode, group));
+  }
 }
 
 test('panel tags honor exclusions, distinct resistance tiers and atomic index replacement', () => {
@@ -2150,18 +2377,20 @@ test('bad equipment payloads and incompatible capabilities do not replace or blo
   assert.equal((await openApp().referenceStatus()).equipment.source, '随包');
 });
 
-function expeditionRelease(revision, edit = () => {}, editGroup = () => {}) {
+function expeditionRelease(revision, edit = () => {}, editGroup = () => {}, keepEquipment = false) {
   const data = structuredClone(expeditionTable);
   edit(data);
   const expeditions = Buffer.from(JSON.stringify(data));
   const expeditionHash = sha(expeditions);
+  const equipment = keepEquipment ? equipmentObject() : null;
   const release = makeRelease(revision, 0, payload => {
+    if (equipment) payload.groups.equipment = equipment.group;
     const group = { schema: 1, requires: ['expeditions.v1'], minVersionCode: version,
       sourceVersion: String(data.version), objects: { requirements: { bytes: expeditions.length, sha256: expeditionHash } } };
     editGroup(group);
     payload.groups.expeditions = group;
   });
-  return { ...release, expeditions, expeditionHash };
+  return { ...release, expeditions, expeditionHash, rules: equipment?.rules, equipmentHash: equipment?.equipmentHash };
 }
 
 test('one expedition snapshot for both consumers, with offline rollback and cold-start activation', async t => {
@@ -3016,12 +3245,31 @@ if (process.env.KH_RESOURCE_REPO) {
 }
 
 if (process.env.KH_VERIFY_LIVE_BETA === '1') {
-  test('live Pages manifest and its object activate with the app public key', async t => {
-    const { restart, state } = harness(t);
+  test('live Pages manifest and all reference groups activate on a fresh lite install', async t => {
+    const { state, ui, restart, openApp } = harness(t, false);
     state.realKey = state.live = true;
-    await restart().refresh();
-    const activated = await restart().snapshot();
-    assert(activated && activated.manifest.revision >= 1 && activated.data.count > 0);
-    console.log('Verified beta r' + activated.manifest.revision, activated.data.count, activated.manifest.object.sha256);
+    await ui.checkReferenceNow();
+    state.live = false;
+    assert.equal(ui.referenceFailed(), false);
+    const { manifest: active } = await restart().snapshot();
+    assert(active.revision >= 5);
+    assert.deepEqual(Object.keys(active.groups).sort(), [...allGroups].sort());
+    const objects = allGroups.map(name => Object.values(active.groups[name].objects)[0]);
+    const urls = objects.map(object => base + 'objects/sha256/' + object.sha256);
+    assert.deepEqual([...state.requests].sort(), [manifestUrl, ...urls].sort());
+
+    const cold = openApp();
+    await automaticCheck(cold);
+    const info = await cold.referenceStatus();
+    for (const name of allGroups) {
+      const group = name === 'remodel' ? info : info[name];
+      assert.equal(group.revision, active.revision, name);
+      assert.equal(group.source, 'Beta r' + active.revision, name);
+      assert(group.count > 0, name);
+    }
+    assert.equal(info.avatars.source, '舰名');
+    assert.equal(state.requests.length, allGroups.length + 1);
+    console.log('Verified beta r' + active.revision, objects.length, 'groups,',
+      objects.reduce((total, object) => total + object.bytes, 0), 'bytes');
   });
 }
