@@ -49,6 +49,9 @@ jobs:
 
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
+        env:
+          # A release must work with the public Stable signature and all 14 objects.
+          KH_VERIFY_LIVE_STABLE: ${{ github.event_name == 'push' && github.ref_type == 'tag' && '1' || '0' }}
 
   build:
     name: Hypium and release HAP

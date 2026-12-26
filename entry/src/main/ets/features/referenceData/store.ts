@@ -14,7 +14,7 @@ import type { RouteConfigTable } from '../routePrediction/configRules';
 import type { ExpeditionTable } from '../expedition/expeditionRules';
 import type { RouteAtlas } from '../routePrediction/model';
 import type { AvatarIndex } from '../game/avatarIndex';
-import { authenticate, BETA_ROOT, Channel, checkCandidate, Manifest, MANIFEST_URL, MAX_MANIFEST,
+import { authenticate, DATA_ROOT, referenceChannel, Channel, checkCandidate, Manifest, MAX_MANIFEST,
   GroupName, readChannel, selectGroup, verifyAvatarIndex, verifyEquipment, verifyExpeditions, verifyQuests,
   verifyAaciParameters, verifyAaciShips, verifyEquipmentDisplay, verifyOpeningAsw, verifyLoSBranches, verifyRoutes,
   verifySpecialAttacks, verifyTransportPoints, verifyDamageScenarios, verifyRouteConfig, verifyTable } from './manifest';
@@ -49,7 +49,7 @@ function indexBytes(manifest: Manifest, checkedAt: number, rollbackTo?: number):
 }
 
 async function fetchChannel(): Promise<Channel> {
-  return readChannel(utf8(await download(MANIFEST_URL, MAX_MANIFEST)));
+  return readChannel(utf8(await download(referenceChannel().manifestUrl, MAX_MANIFEST)));
 }
 
 export class ReferenceStore<T> {
@@ -69,7 +69,7 @@ export class ReferenceStore<T> {
 
   constructor(filesDir: string, versionCode: number, name: GroupName,
     verify: (manifest: Manifest, bytes: Uint8Array) => Promise<T>) {
-    this.dir = filesDir + '/reference-data/beta/v1/' + (name === 'remodel' ? '' : name + '/');
+    this.dir = filesDir + referenceChannel().cachePrefix + (name === 'remodel' ? '' : name + '/');
     this.name = name;
     this.verify = verify;
     this.version = versionCode;
@@ -242,7 +242,7 @@ export class ReferenceStore<T> {
     const hash = candidate.object.sha256;
     let data = await this.cached(candidate);
     if (!data) {
-      const bytes = await download(BETA_ROOT + 'objects/sha256/' + hash, candidate.object.bytes);
+      const bytes = await download(DATA_ROOT + 'objects/sha256/' + hash, candidate.object.bytes);
       await this.verify(candidate, bytes);
       await replaceBytes(this.dir + 'objects/' + hash, bytes);
       data = await this.cached(candidate);

@@ -16,8 +16,7 @@ import type { RouteAtlas } from '../routePrediction/model';
 import { ROUTE_TOPOLOGY, routeTopologyText, validateRouteData } from '../routePrediction/atlasRules';
 import { AvatarImage, AvatarIndex, avatarSize, MAX_AVATAR_INDEX, validateAvatarIndex } from '../game/avatarIndex';
 
-export const BETA_ROOT = 'https://cscesium.github.io/KantaiHomo-Resources-Pages/';
-export const MANIFEST_URL = BETA_ROOT + 'channels/beta/v1/manifest.json';
+export const DATA_ROOT = 'https://cscesium.github.io/KantaiHomo-Resources-Pages/';
 export const MAX_MANIFEST = 32 * 1024;
 const MAX_OBJECT = 4 * 1024 * 1024;
 const MAX_EQUIPMENT = 128 * 1024;
@@ -45,9 +44,42 @@ const OBJECT_NAMES: Record<string, string> = {
   damageScenarios: 'scenarios',
   routeConfig: 'config',
 };
-// SPKI DER from the private resource project's keys/beta.spki.base64, never from the download site.
-const PUBLIC_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERJnnex2J6YYSTij6wRKie3zMrXM0GujOct45dMGMI9PGgDIcKs6iEoNhcPqEE7BSMOX+nfNhRbbV1lT1rGwTQg==';
-const KEY_ID = 'beta-bd64ce495cc35418';
+// Pinned SPKI DER keys. Never trust keys supplied by the download site.
+const BETA_PUBLIC_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERJnnex2J6YYSTij6wRKie3zMrXM0GujOct45dMGMI9PGgDIcKs6iEoNhcPqEE7BSMOX+nfNhRbbV1lT1rGwTQg==';
+const STABLE_PUBLIC_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhAuTCRyOBqqZGN23KHGHA9cBH/aUTM643qApcI/85N+aAgVSHQTrxMxcFZyHP5RjFDtA0Q8Jxa8uVXrk6L8Qw==';
+interface ReferenceChannel {
+  readonly name: string;
+  readonly label: string;
+  readonly cachePrefix: string;
+  readonly manifestUrl: string;
+  readonly publicKey: string;
+  readonly keyId: string;
+}
+
+let selected: ReferenceChannel | null = null;
+
+// Entry supplies the installed build mode before any cache access. A downloaded
+// manifest cannot change the trust root or fall back to another channel.
+export function initializeReferenceChannel(debug: boolean): void {
+  const name = debug ? 'beta' : 'stable';
+  if (selected) {
+    if (selected.name !== name) throw new Error('Reference channel already initialized');
+    return;
+  }
+  selected = {
+    name,
+    label: debug ? 'Beta' : 'Stable',
+    cachePrefix: '/reference-data/' + name + '/v1/',
+    manifestUrl: DATA_ROOT + 'channels/' + name + '/v1/manifest.json',
+    publicKey: debug ? BETA_PUBLIC_KEY : STABLE_PUBLIC_KEY,
+    keyId: debug ? 'beta-bd64ce495cc35418' : 'stable-b8c7d8a0774847a3',
+  };
+}
+
+export function referenceChannel(): ReferenceChannel {
+  if (!selected) throw new Error('Reference channel not initialized');
+  return selected;
+}
 
 interface SignedEnvelope {
   keyId: string;
@@ -113,15 +145,19 @@ export interface Manifest extends Channel {
 export async function readChannel(envelope: string): Promise<Channel> {
   if (envelope.length > MAX_MANIFEST) throw new Error('Oversize manifest');
   const signed = JSON.parse(envelope) as SignedEnvelope;
-  if (signed.keyId !== KEY_ID) throw new Error('Unexpected signing key');
+  const selectedChannel = referenceChannel();
+  if (signed.keyId !== selectedChannel.keyId) throw new Error('Unexpected signing key');
   const bytes = decodeBase64(signed.payloadBase64);
-  if (!await verifyP256(decodeBase64(PUBLIC_KEY), bytes, decodeBase64(signed.signatureBase64))) {
+  if (!await verifyP256(decodeBase64(selectedChannel.publicKey), bytes, decodeBase64(signed.signatureBase64))) {
     throw new Error('Invalid signature');
   }
   const payload = JSON.parse(utf8(bytes)) as Payload;
-  if (payload.schema !== 1 || payload.channel !== 'beta' || !positive(payload.revision) ||
+  if (payload.schema !== 1 || payload.channel !== selectedChannel.name || !positive(payload.revision) ||
     typeof payload.expiresAt !== 'string' || !Number.isFinite(Date.parse(payload.expiresAt))) {
-    throw new Error('Invalid beta manifest');
+    throw new Error('Invalid ' + selectedChannel.name + ' manifest');
+  }
+  if (selectedChannel.name === 'stable' && payload.groups.avatars !== undefined) {
+    throw new Error('Unexpected Stable avatar index');
   }
   return {
     envelope, revision: payload.revision, digest: await sha256(bytes),

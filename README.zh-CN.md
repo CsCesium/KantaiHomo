@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/releasenote/RELEASE_NOTES-1.1.5.md"><img src="https://img.shields.io/badge/version-v1.1.5-087e8b" alt="v1.1.5"></a>
+  <a href="docs/releasenote/RELEASE_NOTES-1.2.0.md"><img src="https://img.shields.io/badge/version-v1.2.0-087e8b" alt="v1.2.0"></a>
   <img src="https://img.shields.io/badge/HarmonyOS-6.1%20%7C%20API%2023-2463eb" alt="HarmonyOS 6.1 / API 23">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-458443" alt="MIT"></a>
 </p>
@@ -24,11 +24,11 @@
 
 **KanColleObserver（KCO）** 是一款非官方的《舰队 Collection》辅助浏览器。应用使用 ArkWeb 加载 DMM 游戏，在原生面板展示舰队、战斗和任务信息，并将出击记录保存在本机。支持手机、平板和二合一设备。
 
-> **[v1.1.5 版本说明](docs/releasenote/RELEASE_NOTES-1.1.5.md)** · 工具栏新增航线预测、资源日志和编成导出。战斗预览现已正确显示损管生效后的耐久。
+> **[v1.2.0 版本说明](docs/releasenote/RELEASE_NOTES-1.2.0.md)** · 支持独立更新 14 组游戏资料，新增持有道具列表和可折叠的设置分区。
 
 ## 快速开始
 
-1. 从 [GitHub Releases](https://github.com/CsCesium/KantaiHomo/releases) 获取 HAP，或[从源码构建](#从源码构建)。v1.1.5 的发布包适用于 HarmonyOS 6.1（API 23）及以上设备。未签名 HAP 需先用自己的签名配置签名。
+1. 从 [GitHub Releases](https://github.com/CsCesium/KantaiHomo/releases) 获取 HAP，或[从源码构建](#从源码构建)。v1.2.0 的发布包适用于 HarmonyOS 6.1（API 23）及以上设备。未签名 HAP 需先用自己的签名配置签名。
 2. 打开应用，登录 DMM 并进入[游戏](https://play.games.dmm.com/game/kancolle)。到达母港后，舰队和资源数据会同步到面板。
 3. 打开工具栏中「出击日志」所在的菜单，选择「航线预测」，再选择海域、点选节点。出击返港后，打开「资源日志 → 出击明细」查看本次收支。
 
@@ -47,7 +47,7 @@
 <details>
 <summary><strong>常用设置与数据说明</strong></summary>
 
-- **游戏资料**　在当前源码构建的版本中，可在设置里查看任务、远征、装备和航线等 14 组资料的版本，按组回退或恢复。按页面提示重新打开相关页面或重启应用。离线时可使用已验证的缓存或随包资料。
+- **游戏资料**　正式版启动时默认检查 Stable 渠道。可在「设置 → 游戏资料更新」关闭自动更新，查看任务、远征、装备和航线等 14 组资料的版本，按组回退或恢复。按页面提示重新打开相关页面或重启应用。离线时可使用已验证的缓存或随包资料。
 - **侧栏头像**　默认安装包不含舰娘头像。没有可用头像时，侧栏显示舰名。
 - **页面操作**　默认屏蔽 F5、Ctrl+R 和鼠标前进、后退侧键。可用工具栏刷新，或在「设置 → 界面 → 屏蔽网页快捷键」关闭。部分网页设置需重新进入游戏生效。
 - **登录与缓存**　支持 DMM 登录自动填充、会话保持、自定义主页和 User Agent。游戏入口临时连接失败时会在 2、5、10 秒后依次重试，可手动停止。支持图片缓存，也可开启音频缓存。

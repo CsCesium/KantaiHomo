@@ -7,7 +7,7 @@ import { decodeBase64, encode, replaceBytes, sha256 } from '../../../main/ets/in
 import { AvatarCache } from '../../../main/ets/features/referenceData/avatarCache';
 import { AvatarIndex, avatarSize, validateAvatarIndex } from '../../../main/ets/features/game/avatarIndex';
 import { AVATAR_CACHE_BYTES, getShipAvatarPath, initializeAvatarResources } from '../../../main/ets/features/game/shipAvatar';
-import { BETA_ROOT } from '../../../main/ets/features/referenceData/manifest';
+import { referenceChannel, DATA_ROOT } from '../../../main/ets/features/referenceData/manifest';
 
 async function appPortrait(): Promise<Uint8Array> {
   const ctx = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
@@ -101,7 +101,7 @@ export default function avatarTest() {
           expect(first).assertEqual(getShipAvatarPath(1));
           expect((await cache.usage()).files).assertEqual(0);
         } else {
-          expect(requested).assertEqual(BETA_ROOT + 'objects/sha256/' + hash);
+          expect(requested).assertEqual(DATA_ROOT + 'objects/sha256/' + hash);
           expect(limit).assertEqual(response.byteLength);
           await checkImage(first, size);
         }
@@ -129,7 +129,7 @@ export default function avatarTest() {
         await until(() => offline.length > 0);
         expect(offline).assertEqual(downloaded);
         expect(requests).assertEqual(1);
-        const marker = root + '/reference-data/beta/v1/avatars/keep.json';
+        const marker = root + referenceChannel().cachePrefix + 'avatars/keep.json';
         await replaceBytes(marker, encode('{}'));
         await reloaded.clear();
         expect(offline).assertEqual('');

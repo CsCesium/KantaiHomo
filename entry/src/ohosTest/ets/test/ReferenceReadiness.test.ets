@@ -8,6 +8,7 @@ import { encode, replaceBytes } from '../../../main/ets/infra/referenceData';
 import { aaciDataReady, loadAaciData, loadDamageScenarios, loadEquipmentClassification, loadEquipmentGroups,
   loadExpeditions, loadLoSBranches, loadOpeningAsw, loadQuestTables, loadRemodel, loadRouteConfig, loadRoutes,
   loadSpecialAttacks, loadTransportPoints, referenceStatus, SessionStatus } from '../../../main/ets/features/referenceData';
+import { referenceChannel } from '../../../main/ets/features/referenceData/manifest';
 import { refreshAll, RemodelStore } from '../../../main/ets/features/referenceData/store';
 
 export default function referenceReadinessTest() {
@@ -55,11 +56,11 @@ export default function referenceReadinessTest() {
     // No public requests by default. Run only against the published channel, never a private preview.
     const parameters = abilityDelegatorRegistry.getArguments().parameters;
     if (parameters['-s e2Live'] === '1' || parameters['e2Live'] === '1') {
-      it('downloads Beta in isolation and repairs a damaged object after a cold start', 0, async () => {
+      it('downloads the build channel in isolation and repairs a damaged object after a cold start', 0, async () => {
         const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
         const root = await fs.mkdtemp(context.cacheDir + '/reference-live-XXXXXX');
         try {
-          const empty = new RemodelStore(root, 1000011);
+          const empty = new RemodelStore(root, BuildProfile.VERSION_CODE);
           expect((await empty.snapshot()) === null).assertTrue();
           await refreshAll([empty]);
           const active = (await empty.snapshot())!;
@@ -68,25 +69,25 @@ export default function referenceReadinessTest() {
           const checked = (await empty.status()).checkedAt;
           expect(checked > 0).assertTrue();
 
-          const warm = new RemodelStore(root, 1000011);
+          const warm = new RemodelStore(root, BuildProfile.VERSION_CODE);
           expect((await warm.snapshot())?.manifest.digest).assertEqual(active.manifest.digest);
           expect(warm.due()).assertFalse();
           await refreshAll([warm]);
           expect((await warm.status()).checkedAt).assertEqual(checked);
           await warm.rollback(revision, 0);
-          const held = new RemodelStore(root, 1000011);
+          const held = new RemodelStore(root, BuildProfile.VERSION_CODE);
           expect((await held.snapshot()) === null).assertTrue();
           expect((await held.status()).skippedRevision).assertEqual(revision);
           await held.resume(revision);
           expect((await held.snapshot())?.manifest.digest).assertEqual(active.manifest.digest);
 
-          await replaceBytes(root + '/reference-data/beta/v1/objects/' + active.manifest.object.sha256, encode('bad'));
-          const damaged = new RemodelStore(root, 1000011);
+          await replaceBytes(root + referenceChannel().cachePrefix + 'objects/' + active.manifest.object.sha256, encode('bad'));
+          const damaged = new RemodelStore(root, BuildProfile.VERSION_CODE);
           expect((await damaged.snapshot()) === null).assertTrue();
           expect((await damaged.status()).pendingRevision).assertEqual(revision);
           expect(damaged.due()).assertTrue();
           await refreshAll([damaged]);
-          const fresh = await new RemodelStore(root, 1000011).snapshot();
+          const fresh = await new RemodelStore(root, BuildProfile.VERSION_CODE).snapshot();
           expect(fresh?.manifest.digest).assertEqual(active.manifest.digest);
           expect(fresh?.data.count).assertEqual(active.data.count);
         } finally {

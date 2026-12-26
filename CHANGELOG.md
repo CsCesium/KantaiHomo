@@ -2,6 +2,16 @@
 
 English | [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.2.0 (Unreleased)
+
+Compared with `v1.1.5`. See the [release notes](docs/releasenote/RELEASE_NOTES-1.2.0.md#english).
+
+Open **Settings → 游戏资料更新** to see versions and sources for 14 datasets. Release builds check the Stable channel at startup by default and verify signatures and file hashes. You can disable automatic checks, check manually, or roll back and restore individual datasets. Verified local copies and bundled data work offline.
+
+- Updates cover quests, expeditions, equipment improvements and classification, routes, and combat rules. Reopen the relevant panel or restart the app when prompted.
+- Open **资源日志 → 持有道具** to view your current account’s item inventory.
+- Settings sections now collapse. The release package omits bundled portraits, test images, and debugging pages. The sidebar shows ship names when portraits are unavailable.
+
 ## 1.1.5 - 2026-12-23
 
 Compared with `v1.1.4`. See the [release notes](docs/releasenote/RELEASE_NOTES-1.1.5.md#english).

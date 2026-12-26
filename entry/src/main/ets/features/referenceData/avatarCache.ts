@@ -2,7 +2,7 @@ import { avatarFileUri, listAvatarFiles, removeAvatar, touchAvatar } from '../..
 import { download, readBytes, replaceBytes } from '../../infra/referenceData';
 import { AvatarImage, AvatarIndex, avatarsById, validAvatarId } from '../game/avatarIndex';
 import { AVATAR_CACHE_BYTES, avatarEvictions, CachedAvatar, getShipAvatarPath, nextAvatarBatch } from '../game/shipAvatar';
-import { BETA_ROOT, verifyAvatarImage } from './manifest';
+import { DATA_ROOT, referenceChannel, verifyAvatarImage } from './manifest';
 
 type Listener = (url: string) => void;
 type FetchImage = (url: string, limit: number) => Promise<Uint8Array>;
@@ -36,7 +36,7 @@ export class AvatarCache {
 
   constructor(filesDir: string, bundled: (id: number) => Promise<Uint8Array>, budget: number = AVATAR_CACHE_BYTES,
     fetchImage: FetchImage = download) {
-    this.directory = filesDir + '/reference-data/beta/v1/avatars/png';
+    this.directory = filesDir + referenceChannel().cachePrefix + 'avatars/png';
     this.bundled = bundled;
     this.fetchImage = fetchImage;
     this.budget = budget;
@@ -221,7 +221,7 @@ export class AvatarCache {
             this.paused.add(hash);
             return;
           }
-          const bytes = await this.fetchImage(BETA_ROOT + 'objects/sha256/' + hash, image.bytes);
+          const bytes = await this.fetchImage(DATA_ROOT + 'objects/sha256/' + hash, image.bytes);
           if (!current()) return;
           await verifyAvatarImage(image, bytes);
           await this.serial(async () => { if (current()) await this.save(image, path, bytes); });

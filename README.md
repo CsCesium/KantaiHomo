@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/releasenote/RELEASE_NOTES-1.1.5.md#english"><img src="https://img.shields.io/badge/version-v1.1.5-087e8b" alt="v1.1.5"></a>
+  <a href="docs/releasenote/RELEASE_NOTES-1.2.0.md#english"><img src="https://img.shields.io/badge/version-v1.2.0-087e8b" alt="v1.2.0"></a>
   <img src="https://img.shields.io/badge/HarmonyOS-6.1%20%7C%20API%2023-2463eb" alt="HarmonyOS 6.1 / API 23">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-458443" alt="MIT"></a>
 </p>
@@ -24,11 +24,11 @@
 
 **KanColleObserver (KCO)** is an unofficial KanColle browser for phones, tablets, and 2-in-1 devices. It runs the DMM game in ArkWeb, displays fleet, battle, and quest information in native panels, and keeps sortie records on your device.
 
-> **[What’s new in v1.1.5](docs/releasenote/RELEASE_NOTES-1.1.5.md#english)** · Plan routes, review resource costs, and export fleets from the toolbar. Battle previews now show recovered HP after damage control activates.
+> **[What’s new in v1.2.0](docs/releasenote/RELEASE_NOTES-1.2.0.md#english)** · Update 14 game datasets independently, view your item inventory, and navigate collapsible settings.
 
 ## Quick start
 
-1. Get a HAP from [GitHub Releases](https://github.com/CsCesium/KantaiHomo/releases) or [build from source](#build-from-source). The v1.1.5 release package requires HarmonyOS 6.1 (API 23) or later. If the HAP is unsigned, sign it before installation.
+1. Get a HAP from [GitHub Releases](https://github.com/CsCesium/KantaiHomo/releases) or [build from source](#build-from-source). The v1.2.0 release package requires HarmonyOS 6.1 (API 23) or later. If the HAP is unsigned, sign it before installation.
 2. Open the app, sign in to DMM, and [start the game](https://play.games.dmm.com/game/kancolle). Fleet and resource panels populate when you reach port.
 3. Open **航线预测** (Route prediction) beside the sortie log in the toolbar menu. Pick a map and tap a node. After returning to port, open **资源日志 → 出击明细** to review the sortie’s balance.
 
@@ -47,7 +47,7 @@
 <details>
 <summary><strong>Settings and data notes</strong></summary>
 
-- **Game data.** Builds from this source let you check versions, roll back, or restore 14 datasets in Settings, including quests, expeditions, equipment, and routes. Reopen the relevant page or restart the app as indicated. Verified cached data and bundled tables work offline.
+- **Game data.** Release builds check Stable at startup by default. In Settings, you can disable automatic updates, check versions, roll back, or restore 14 datasets, including quests, expeditions, equipment, and routes. Reopen the relevant page or restart the app as indicated. Verified cached data and bundled tables work offline.
 - **Sidebar portraits.** The default package omits ship portraits. The sidebar shows ship names when images are unavailable.
 - **Navigation.** F5, Ctrl+R, and mouse back and forward buttons are blocked by default. Use the toolbar to refresh or disable shortcut blocking under Settings → Interface. Reopen the game to apply some web settings.
 - **Sign-in and cache.** Configure DMM autofill, saved sessions, the home page, and the user agent. Temporary connection failures at game entry trigger retries after 2, 5, and 10 seconds. You can stop retries and manage image and optional audio caches.

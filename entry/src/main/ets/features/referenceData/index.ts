@@ -28,7 +28,7 @@ import { aaciShipsReady, installAaciShips } from '../calc/aaci/shipIndex';
 import { installEquipmentClassification } from '../panel/equipmentClassification';
 import { ExpeditionTable, validateExpeditions } from '../expedition/expeditionRules';
 import type { RouteAtlas } from '../routePrediction/model';
-import { GroupName, parseRouteAtlas } from './manifest';
+import { referenceChannel, GroupName, parseRouteAtlas } from './manifest';
 import { AvatarCache, AvatarUsage } from './avatarCache';
 import { hasBundledAvatars } from '../game/shipAvatar';
 import { AvatarIndexStore, EquipmentDisplayStore, EquipmentStore, ExpeditionStore, QuestStore, refreshAll,
@@ -101,7 +101,15 @@ const equipmentSession = new SessionPin<EquipmentRules>();
 let equipmentFallback: Promise<EquipmentRules> | null = null;
 const questSession = new SessionPin<QuestTables>();
 let bundled: Promise<QuestTables> | null = null;
-const AUTO_UPDATE = 'referenceData.beta.autoUpdate';
+function autoUpdateKey(): string {
+  return 'referenceData.' + referenceChannel().name + '.autoUpdate';
+}
+
+async function autoUpdateEnabled(): Promise<boolean> {
+  // Carry over an existing opt-out on upgrade. All subsequent writes use the current channel.
+  const fallback = referenceChannel().name === 'stable' ? await kvGetBool('referenceData.beta.autoUpdate', true) : true;
+  return kvGetBool(autoUpdateKey(), fallback);
+}
 const listeners = new Set<() => void>();
 let activity = '';
 let failed = false;
@@ -209,7 +217,7 @@ export function watchAvatar(id: number, listener: (url: string) => void): () => 
 }
 
 async function refreshSources(data: RemodelStore, force: boolean): Promise<void> {
-  const automatic = await kvGetBool(AUTO_UPDATE, true);
+  const automatic = await autoUpdateEnabled();
   avatarCache.allowDownloads(automatic);
   if (!automatic && !force) return;
   try {
@@ -296,7 +304,7 @@ export async function loadQuestTables(): Promise<QuestTables> {
 
 function sessionSource<T>(snapshot: Snapshot<T> | null): string {
   if (!snapshot) return '随包';
-  return 'Beta r' + snapshot.manifest.revision + (snapshot.previous ? ' · 回退' : '') +
+  return referenceChannel().label + ' r' + snapshot.manifest.revision + (snapshot.previous ? ' · 回退' : '') +
     (snapshot.manifest.expiresAt <= Date.now() ? ' · 已过期' : '');
 }
 
@@ -639,7 +647,7 @@ export function clearAvatarCache(): Promise<void> {
 
 export async function referenceStatus(): Promise<ReferenceStatus> {
   const data = manager();
-  const automatic = await kvGetBool(AUTO_UPDATE, true);
+  const automatic = await autoUpdateEnabled();
   const local = await data.snapshot();
   const view = await loadRemodel().catch(() => null);
   return {
@@ -660,7 +668,7 @@ export async function referenceStatus(): Promise<ReferenceStatus> {
 
 export function setReferenceAutoUpdate(enabled: boolean): Promise<void> {
   return perform('正在保存…', '未能保存自动更新设置，请重试。', async () => {
-    await kvSet(AUTO_UPDATE, enabled);
+    await kvSet(autoUpdateKey(), enabled);
     if (store) avatarCache.allowDownloads(enabled);
     return enabled ? '已开启自动更新。' : '自动更新已关闭，仍可手动检查。';
   });
@@ -699,7 +707,7 @@ export function checkReferenceNow(): Promise<void> {
     if (updated) return updated;
     if (skipped) return '已跳过 r' + skipped + '，没有更新的版本。';
     if (sameContent(before, after)) return '已是最新版本。';
-    return '已更新至 Beta r' + after?.manifest.revision + '，重新打开改修页生效。';
+    return '已更新至 ' + referenceChannel().label + ' r' + after?.manifest.revision + '，重新打开改修页生效。';
   });
 }
 
@@ -841,7 +849,7 @@ export function resumeReference(revision: number, group: GroupName = 'remodel'):
       return '已恢复任务资料，重新启动应用后生效。';
     }
     await manager().resume(revision);
-    return '已恢复 Beta r' + revision + '，重新打开改修页生效。';
+    return '已恢复 ' + referenceChannel().label + ' r' + revision + '，重新打开改修页生效。';
   });
 }
 
@@ -853,7 +861,7 @@ export async function loadRemodel(): Promise<RemodelView> {
     // A missing bundle version must not prevent offline use of the packaged data.
   }
   if (local) {
-    let source = 'Beta r' + local.manifest.revision;
+    let source = referenceChannel().label + ' r' + local.manifest.revision;
     if (local.previous) source += ' · 回退';
     if (local.manifest.expiresAt <= Date.now()) source += ' · 已过期';
     return { data: local.data, source };

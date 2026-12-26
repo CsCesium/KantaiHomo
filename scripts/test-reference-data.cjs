@@ -91,12 +91,12 @@ function makeRelease(revision, change = 0, edit = () => {}, editTable = () => {}
   return { bytes, hash, envelope };
 }
 
-function harness(t, bundledAvatars = true) {
+function harness(t, bundledAvatars = true, debug = true) {
   const policy = compile('features/game/shipAvatar', { './avatarIndex': avatarRules });
   policy.initializeAvatarResources(bundledAvatars);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kh-client-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const dir = path.join(root, 'reference-data/beta/v1');
+  const dir = path.join(root, 'reference-data', debug ? 'beta' : 'stable', 'v1');
   const state = { requests: [], destroyed: 0, failRename: '', installedVersion: version, avatarReads: [] };
   const io = {
     OpenMode: { CREATE: fs.constants.O_CREAT, WRITE_ONLY: fs.constants.O_WRONLY, TRUNC: fs.constants.O_TRUNC, READ_ONLY: 0 },
@@ -150,7 +150,7 @@ function harness(t, bundledAvatars = true) {
         if (state.wait) await state.wait;
         if (!state.release) throw new Error('offline');
         const { bytes, hash, envelope } = state.release;
-        const manifest = url === manifestUrl;
+        const manifest = url === (debug ? manifestUrl : base + 'channels/stable/v1/manifest.json');
         const image = state.images?.get(url);
         if (image) {
           assert.equal(options.maxLimit, image.length);
@@ -271,6 +271,7 @@ function harness(t, bundledAvatars = true) {
     '../game/avatarIndex': avatarRules,
     '../quests/tables': compile('features/quests/tables'), '../panel/equipmentRules': equipmentRules };
   const manifest = compile('features/referenceData/manifest', deps);
+  manifest.initializeReferenceChannel(debug);
   const store = compile('features/referenceData/store', { ...deps, './manifest': manifest });
   const files = compile('infra/avatarFiles', {
     '@ohos.file.fs': { default: io },
@@ -335,7 +336,7 @@ function harness(t, bundledAvatars = true) {
   };
   const avatars = () => new store.AvatarIndexStore(root, state.installedVersion);
   const cache = budget => new avatarCache.AvatarCache(root, async id => fixtureAvatar(id), budget);
-  return { state, dir, ui: openApp(), openApp, restart, due, manifest, avatars, cache, policy };
+  return { state, dir, preferences, ui: openApp(), openApp, restart, due, manifest, avatars, cache, policy };
 }
 
 const groupFiles = {
@@ -2914,7 +2915,8 @@ test('settings sections start closed, toggle independently and only reset sensit
 });
 
 test('collapsed reference rows show retry, restart and rollback status alongside their active source', () => {
-  const panel = settingsLogic('ReferenceDataPanel', 'private sessionInfo(', '  @Builder', { hasBundledAvatars: false });
+  const panel = settingsLogic('ReferenceDataPanel', 'private sessionInfo(', '  @Builder',
+    { hasBundledAvatars: false, referenceChannel: () => ({ label: 'Beta' }) });
   const quests = { source: '随包', next: '', meta: {} };
   panel.info = { source: 'Beta r1 · 已过期', expiresAt: 1, meta: {}, quests,
     avatars: { source: '舰名', meta: {} } };
@@ -3241,6 +3243,110 @@ if (process.env.KH_RESOURCE_REPO) {
     assert.equal((await app.referenceStatus()).equipment.revision, 2);
     assert.equal((await app.referenceStatus()).equipment.version, String(equipment.version));
     assert.equal(JSON.stringify(await app.loadQuestTables()), tables.toString());
+  });
+}
+
+test('release trusts only Stable, keeps a separate cache and respects an existing update opt-out', async t => {
+  const s = harness(t, false, false);
+  const b = harness(t, false);
+  s.manifest.initializeReferenceChannel(false);
+  assert.throws(() => s.manifest.initializeReferenceChannel(true), /already initialized/);
+  const entry = fs.readFileSync(path.join(main, 'ets/ability/Entry.ets'), 'utf8');
+  assert.match(entry, /initializeReferenceChannel\(BuildProfile\.DEBUG\);[^}]*checkReferenceData\(\);/);
+  assert.equal(s.manifest.referenceChannel().manifestUrl, base + 'channels/stable/v1/manifest.json');
+  assert.equal(b.manifest.referenceChannel().manifestUrl, manifestUrl);
+  assert.notEqual(s.manifest.referenceChannel().publicKey, b.manifest.referenceChannel().publicKey);
+  for (const { manifest } of [s, b]) {
+    const key = Buffer.from(manifest.referenceChannel().publicKey, 'base64');
+    assert.equal(manifest.referenceChannel().keyId, manifest.referenceChannel().name + '-' + sha(key).slice(0, 16));
+    assert.equal(crypto.createPublicKey({ key, format: 'der', type: 'spki' }).asymmetricKeyDetails.namedCurve, 'prime256v1');
+  }
+  s.state.realKey = true;
+  await assert.rejects(s.manifest.readChannel(JSON.stringify(first)), /signing key/);
+  await assert.rejects(s.manifest.readChannel(JSON.stringify({ ...first, keyId: s.manifest.referenceChannel().keyId })), /signature/);
+  s.state.realKey = false;
+  const signed = channel => {
+    const release = makeRelease(1, 0, body => { body.channel = channel; });
+    release.envelope = Buffer.from(JSON.stringify({ ...JSON.parse(release.envelope), keyId: s.manifest.referenceChannel().keyId }));
+    return release;
+  };
+  await assert.rejects(s.manifest.readChannel(signed('beta').envelope.toString()), /Invalid stable/);
+  const stable = signed('stable');
+  await assert.rejects(b.manifest.readChannel(stable.envelope.toString()), /signing key/);
+  s.preferences.set('referenceData.beta.autoUpdate', false);
+  assert.equal((await s.ui.referenceStatus()).automatic, false);
+  await automaticCheck(s.ui);
+  assert.deepEqual(s.state.requests, []);
+  await s.ui.setReferenceAutoUpdate(true);
+  assert.equal(s.preferences.get('referenceData.beta.autoUpdate'), false);
+  assert.equal(s.preferences.get('referenceData.stable.autoUpdate'), true);
+  const beta = path.resolve(s.dir, '../../beta/v1');
+  fs.mkdirSync(beta, { recursive: true });
+  const previous = JSON.stringify({ envelope: makeRelease(22).envelope.toString(), checkedAt: Date.now() });
+  fs.writeFileSync(path.join(beta, 'active.json'), previous);
+  s.state.release = stable;
+  await s.ui.checkReferenceNow();
+  assert.equal((await s.restart().snapshot()).manifest.revision, 1);
+  assert.equal((await s.openApp().referenceStatus()).source, 'Stable r1');
+  assert.equal(fs.readFileSync(path.join(beta, 'active.json'), 'utf8'), previous);
+  assert(!s.state.requests.includes(manifestUrl));
+  s.state.release = makeRelease(23);
+  await s.ui.checkReferenceNow();
+  assert(s.ui.referenceFailed());
+  assert.equal((await s.openApp().referenceStatus()).source, 'Stable r1');
+});
+
+if (process.env.KH_STABLE_SITE || process.env.KH_VERIFY_LIVE_STABLE === '1') {
+  test('Stable signed HTTPS installs all 14 datasets, rolls back offline and repairs only damaged routes', async t => {
+    const { state, ui, openApp, restart, dir, manifest } = harness(t, false, false);
+    state.realKey = true;
+    let network = { live: true };
+    if (process.env.KH_STABLE_SITE) {
+      const { loopback } = await import(require('node:url').pathToFileURL(
+        path.resolve(process.env.KH_RESOURCE_REPO, 'scripts/loopback.mjs')).href);
+      const local = await loopback(process.env.KH_STABLE_SITE, 'stable');
+      t.after(() => local.server.close());
+      network = { loopback: local };
+    }
+    Object.assign(state, network);
+    await ui.checkReferenceNow();
+    assert.equal(ui.referenceFailed(), false, ui.referenceFeedback());
+    const active = (await restart().snapshot()).manifest;
+    const revision = active.revision;
+    const label = 'Stable r' + revision;
+    assert.deepEqual(Object.keys(active.groups).sort(), [...allGroups].sort());
+    const objects = allGroups.map(name => Object.values(active.groups[name].objects)[0]);
+    const urls = objects.map(o => base + 'objects/sha256/' + o.sha256);
+    assert.deepEqual([...state.requests].sort(), [manifest.referenceChannel().manifestUrl, ...urls].sort());
+    state.live = false;
+    state.loopback = null;
+    const cold = openApp();
+    await automaticCheck(cold);
+    const info = await cold.referenceStatus();
+    for (const name of allGroups) {
+      const group = name === 'remodel' ? info : info[name];
+      assert.equal(group.source, label, name);
+      assert(group.count > 0, name);
+    }
+    assert.equal(info.avatars.source, '舰名');
+    await cold.rollbackReference(revision, 0, 'quests');
+    const held = openApp();
+    const status = await held.referenceStatus();
+    assert.equal(status.quests.source, '随包');
+    assert.equal(status.routes.source, label);
+    await held.resumeReference(revision, 'quests');
+    assert.equal((await openApp().referenceStatus()).quests.source, label);
+    assert.equal(state.requests.length, allGroups.length + 1);
+    const hash = active.groups.routes.objects.atlas.sha256;
+    fs.writeFileSync(path.join(dir, 'routes/objects', hash), 'bad');
+    const damaged = openApp();
+    assert.equal((await damaged.referenceStatus()).routes.source, '随包');
+    state.requests.length = 0;
+    Object.assign(state, network);
+    await damaged.checkReferenceNow();
+    assert.deepEqual(state.requests, [manifest.referenceChannel().manifestUrl, base + 'objects/sha256/' + hash]);
+    assert.equal((await openApp().referenceStatus()).routes.source, label);
+    console.log('Verified ' + label, objects.length, 'groups,', objects.reduce((n, o) => n + o.bytes, 0), 'bytes');
   });
 }
 

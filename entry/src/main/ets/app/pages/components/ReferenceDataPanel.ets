@@ -2,7 +2,7 @@ import {
   checkReferenceNow, clearAvatarCache, observeReferenceData, referenceActivity, referenceFailed, referenceFeedback,
   referenceStatus, ReferenceStatus, SessionStatus, resumeReference, rollbackReference, setReferenceAutoUpdate,
 } from '../../../features/referenceData';
-import type { GroupName } from '../../../features/referenceData/manifest';
+import { referenceChannel, GroupName } from '../../../features/referenceData/manifest';
 import { hasBundledAvatars } from '../../../features/game/shipAvatar';
 import SettingsSection from './SettingsSection';
 
@@ -84,7 +84,7 @@ export default struct ReferenceDataPanel {
       return;
     }
     const previous = meta.previousRevision;
-    const target = previous ? 'Beta r' + previous :
+    const target = previous ? referenceChannel().label + ' r' + previous :
       (group === 'avatars' && !hasBundledAvatars ? '舰名显示' : '随包资料');
     try {
       const result = await this.getUIContext().getPromptAction().showDialog({
@@ -217,10 +217,10 @@ export default struct ReferenceDataPanel {
           this.Detail('下次启动生效', () => this.sessionInfo(group).next)
         }
         if (this.sessionInfo(group).meta.skippedRevision) {
-          this.Detail('已跳过', () => 'Beta r' + this.sessionInfo(group).meta.skippedRevision)
+          this.Detail('已跳过', () => referenceChannel().label + ' r' + this.sessionInfo(group).meta.skippedRevision)
         }
         if (this.sessionInfo(group).meta.pendingRevision) {
-          this.Detail('下载待重试', () => 'Beta r' + this.sessionInfo(group).meta.pendingRevision)
+          this.Detail('下载待重试', () => referenceChannel().label + ' r' + this.sessionInfo(group).meta.pendingRevision)
         }
         if (this.sessionInfo(group).meta.canResume ||
           (this.sessionInfo(group).revision && !this.sessionInfo(group).meta.skippedRevision)) {
@@ -258,7 +258,7 @@ export default struct ReferenceDataPanel {
         .enabled(!this.activity)
         .onClick(() => { void checkReferenceNow(); })
     }.width('100%')
-    Text(this.automatic ? '通常间隔 6 小时检查，侧栏头像按需下载' : '可手动检查资料，头像仅读取本地文件')
+    Text(referenceChannel().label + (this.automatic ? ' · 通常每 6 小时检查一次' : ' · 自动更新已关闭，可手动检查资料'))
       .width('100%').fontSize(12).fontColor('#809AAE').margin({ top: 6, bottom: 12 })
     if (this.message || this.activity) {
       Text(this.activity || this.message)
