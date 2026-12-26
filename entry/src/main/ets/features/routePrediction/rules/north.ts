@@ -23,6 +23,7 @@ export function north(key: string, f: RouteFleet): Decision | undefined {
       if (f.DD <= 3 || f.battleships + f.CV >= 2) return go('A', '驱逐不足 4 艘或大型舰过多');
       if (f.SS) return unknown('含潜水系', 'A', 'G');
       if (!f.fast || f.CL + f.DD + f.AO <= 5) return go('G', '低速或轻巡、驱逐与补给舰不足 6 艘');
+      if (!f.equipmentReady && (f.plus || f.AO)) return unknown('航线装备资料不可用', 'E', 'G');
       if (!f.radar) return go('G', '无电探（社区规则与部分样本有差异）');
       if (f.fastest && f.radar >= 4) return go('E', '最速且至少 4 艘装备电探');
       if (f.plus) return split('E', 40, 'G', '高速+ 以上且装备电探');
@@ -31,6 +32,7 @@ export function north(key: string, f: RouteFleet): Decision | undefined {
     case '3-2/G':
       if (f.CV || f.battleships + f.CVL >= 2) return go('J', '含正规空母系或大型舰过多');
       if (f.SS) return unknown('含潜水系', 'H', 'J');
+      if (!f.equipmentReady && f.fast && f.DD + f.CL + f.AO > 5) return unknown('航线装备资料不可用', 'H', 'F');
       if (f.DD + f.CL + f.AO <= 5 || !f.fast || !f.radar) return go('H', '编成、航速或电探条件不足');
       if (f.plus) return go('F', '高速+ 以上且装备电探');
       return split('H', f.AO ? 45 : f.CL ? 65 : 55, 'F', '高速且装备电探，按补给舰和轻巡判定');

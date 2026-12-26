@@ -2,8 +2,13 @@
 $ErrorActionPreference = 'Stop'
 $hap = 'entry/build/default/outputs/default/entry-default-unsigned.hap'
 $source = (Get-Content -LiteralPath 'AppScope/app.json5' -Raw | ConvertFrom-Json).app
+$profile = Get-Content -LiteralPath 'entry/build/default/generated/profile/default/BuildProfile.ets' -Raw
+if ($profile -cnotmatch 'export const BUNDLED_AVATARS = false;') {
+    throw 'Expected an avatar-free release build.'
+}
 $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $hap).Path)
 try {
+    & "$PSScriptRoot/check-lite-resources.ps1" -Archive $zip
     $reader = [System.IO.StreamReader]::new($zip.GetEntry('module.json').Open())
     try {
         $app = ($reader.ReadToEnd() | ConvertFrom-Json).app

@@ -1,7 +1,7 @@
 import { AvatarImage, validAvatarId } from './avatarIndex';
 
 // EntryAbility supplies the local build flag before initializing the reference stores or UI.
-export let hasBundledAvatars = true;
+export let hasBundledAvatars = false;
 
 export function initializeAvatarResources(bundled: boolean): void {
   hasBundledAvatars = bundled;

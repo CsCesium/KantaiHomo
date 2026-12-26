@@ -109,6 +109,7 @@ export function islands(key: string, f: RouteFleet): Decision | undefined {
       if (f.SS) return unknown('含潜水系', 'B', 'C');
       if (f.size <= 2 || f.carriers || f.AV >= 2) return go('C', '小编成或含空母系、双水母');
       if (f.drums >= 2 || d >= 4 || (f.CL && d >= 3)) return go('B', '运输桶或护卫带路');
+      if (!f.equipmentReady) return unknown('航线装备资料不可用', 'B', 'C');
       if (f.battleships) return go('C', '含战舰系');
       if (d === 2 && f.heavy <= 3 && !f.CL) return go('C', '双护卫且无轻巡');
       if (d === 1 && f.CL >= 3) return go('B', '单护卫与至少 3 艘轻巡');

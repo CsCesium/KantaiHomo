@@ -1,3 +1,4 @@
+import { routeConfigIndex } from './configIndex';
 import { ShipType } from '../../domain/models/enums/ship_type';
 
 export interface RouteEquipment {
@@ -14,12 +15,11 @@ export interface RouteShip {
 
 // Routing counts distinct carriers of each item, including the expansion slot.
 // Some maps count a ship carrying BOTH a drum and a landing craft twice.
-const LANDING_CRAFT = [68, 166, 167, 193, 409, 436, 449, 525, 526];
-
 export class RouteFleet {
   readonly ships: RouteShip[];
   readonly size: number;
   readonly speed: number;
+  readonly equipmentReady: boolean;
   readonly radar: number;
   readonly drums: number;
   readonly landing: number;
@@ -33,9 +33,11 @@ export class RouteFleet {
     this.adjusted = scores.map(s => s + correction);
     this.size = ships.length;
     this.speed = ships.length ? Math.min(...ships.map(s => s.speed)) : 0;
-    this.radar = ships.filter(s => s.equipment.some(e => e.type === 12 || e.type === 13)).length;
-    this.drums = ships.filter(s => s.equipment.some(e => e.id === 75)).length;
-    this.landing = ships.filter(s => s.equipment.some(e => LANDING_CRAFT.includes(e.id))).length;
+    const rules = routeConfigIndex;
+    this.equipmentReady = rules !== null;
+    this.radar = rules ? ships.filter(s => s.equipment.some(e => rules.radarTypes.has(e.type))).length : 0;
+    this.drums = rules ? ships.filter(s => s.equipment.some(e => rules.drumIds.has(e.id))).length : 0;
+    this.landing = rules ? ships.filter(s => s.equipment.some(e => rules.landingCraftIds.has(e.id))).length : 0;
     for (const ship of ships) this.counts[ship.type]++;
   }
 

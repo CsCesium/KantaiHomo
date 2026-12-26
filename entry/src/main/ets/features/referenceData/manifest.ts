@@ -9,6 +9,8 @@ import { AaciParameterTable, MAX_AACI_PARAMETERS, validateAaciParameters } from 
 import { SpecialAttackTable, MAX_SPECIAL_ATTACKS, validateSpecialAttacks } from '../calc/rate/specialAttackRules';
 import { LoSBranchTable, MAX_LOS_BRANCHES, validateLoSBranches } from '../calc/los/branchRules';
 import { TransportTable, MAX_TRANSPORT_POINTS, validateTransportPoints } from '../calc/transport/transportRules';
+import { DamageScenarioTable, MAX_DAMAGE_SCENARIOS, validateDamageScenarios } from '../calc/damage/scenarioRules';
+import { RouteConfigTable, MAX_ROUTE_CONFIG, validateRouteConfig } from '../routePrediction/configRules';
 import { ExpeditionTable, validateExpeditions } from '../expedition/expeditionRules';
 import type { RouteAtlas } from '../routePrediction/model';
 import { ROUTE_TOPOLOGY, routeTopologyText, validateRouteData } from '../routePrediction/atlasRules';
@@ -26,10 +28,13 @@ const LIMITS: Record<string, number> = {
   specialAttacks: MAX_SPECIAL_ATTACKS,
   losBranches: MAX_LOS_BRANCHES,
   transportPoints: MAX_TRANSPORT_POINTS,
+  damageScenarios: MAX_DAMAGE_SCENARIOS,
+  routeConfig: MAX_ROUTE_CONFIG,
   equipment: MAX_EQUIPMENT, expeditions: MAX_EXPEDITIONS, routes: 1024 * 1024, avatars: MAX_AVATAR_INDEX,
 };
 export type GroupName = 'remodel' | 'quests' | 'equipment' | 'equipmentDisplay' | 'expeditions' | 'routes' |
-  'avatars' | 'openingAsw' | 'aaciShips' | 'aaciParameters' | 'specialAttacks' | 'losBranches' | 'transportPoints';
+  'avatars' | 'openingAsw' | 'aaciShips' | 'aaciParameters' | 'specialAttacks' | 'losBranches' | 'transportPoints' |
+  'damageScenarios' | 'routeConfig';
 const OBJECT_NAMES: Record<string, string> = {
   remodel: 'improvement', quests: 'tables', equipment: 'classification', expeditions: 'requirements', routes: 'atlas',
   avatars: 'index', equipmentDisplay: 'groups', openingAsw: 'rules', aaciShips: 'ships',
@@ -37,6 +42,8 @@ const OBJECT_NAMES: Record<string, string> = {
   specialAttacks: 'eligibility',
   losBranches: 'branches',
   transportPoints: 'points',
+  damageScenarios: 'scenarios',
+  routeConfig: 'config',
 };
 // SPKI DER from the private resource project's keys/beta.spki.base64, never from the download site.
 const PUBLIC_KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERJnnex2J6YYSTij6wRKie3zMrXM0GujOct45dMGMI9PGgDIcKs6iEoNhcPqEE7BSMOX+nfNhRbbV1lT1rGwTQg==';
@@ -74,6 +81,8 @@ interface Groups {
   specialAttacks?: Group;
   losBranches?: Group;
   transportPoints?: Group;
+  damageScenarios?: Group;
+  routeConfig?: Group;
   expeditions?: Group;
   routes?: Group;
   avatars?: Group;
@@ -215,6 +224,18 @@ export async function verifyLoSBranches(record: Manifest, bytes: Uint8Array): Pr
 export async function verifyTransportPoints(record: Manifest, bytes: Uint8Array): Promise<TransportTable> {
   const table = validateTransportPoints(JSON.parse(await verifiedText(record, bytes)) as TransportTable);
   if (String(table.version) !== record.sourceDate) throw new Error('Unexpected transport version');
+  return table;
+}
+
+export async function verifyDamageScenarios(record: Manifest, bytes: Uint8Array): Promise<DamageScenarioTable> {
+  const table = validateDamageScenarios(JSON.parse(await verifiedText(record, bytes)) as DamageScenarioTable);
+  if (String(table.version) !== record.sourceDate) throw new Error('Unexpected damage scenario version');
+  return table;
+}
+
+export async function verifyRouteConfig(record: Manifest, bytes: Uint8Array): Promise<RouteConfigTable> {
+  const table = validateRouteConfig(JSON.parse(await verifiedText(record, bytes)) as RouteConfigTable);
+  if (String(table.version) !== record.sourceDate) throw new Error('Unexpected route config version');
   return table;
 }
 

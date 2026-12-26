@@ -9,13 +9,15 @@ import type { AaciParameterTable } from '../calc/aaci/parameterRules';
 import type { SpecialAttackTable } from '../calc/rate/specialAttackRules';
 import type { LoSBranchTable } from '../calc/los/branchRules';
 import type { TransportTable } from '../calc/transport/transportRules';
+import type { DamageScenarioTable } from '../calc/damage/scenarioRules';
+import type { RouteConfigTable } from '../routePrediction/configRules';
 import type { ExpeditionTable } from '../expedition/expeditionRules';
 import type { RouteAtlas } from '../routePrediction/model';
 import type { AvatarIndex } from '../game/avatarIndex';
 import { authenticate, BETA_ROOT, Channel, checkCandidate, Manifest, MANIFEST_URL, MAX_MANIFEST,
   GroupName, readChannel, selectGroup, verifyAvatarIndex, verifyEquipment, verifyExpeditions, verifyQuests,
   verifyAaciParameters, verifyAaciShips, verifyEquipmentDisplay, verifyOpeningAsw, verifyLoSBranches, verifyRoutes,
-  verifySpecialAttacks, verifyTransportPoints, verifyTable } from './manifest';
+  verifySpecialAttacks, verifyTransportPoints, verifyDamageScenarios, verifyRouteConfig, verifyTable } from './manifest';
 
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
 const RETRY_DELAY = 5 * 60 * 1000;
@@ -324,6 +326,18 @@ export class LoSBranchStore extends ReferenceStore<LoSBranchTable> {
 export class TransportStore extends ReferenceStore<TransportTable> {
   constructor(filesDir: string, versionCode: number) {
     super(filesDir, versionCode, 'transportPoints', verifyTransportPoints);
+  }
+}
+
+export class DamageScenarioStore extends ReferenceStore<DamageScenarioTable> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'damageScenarios', verifyDamageScenarios);
+  }
+}
+
+export class RouteConfigStore extends ReferenceStore<RouteConfigTable> {
+  constructor(filesDir: string, versionCode: number) {
+    super(filesDir, versionCode, 'routeConfig', verifyRouteConfig);
   }
 }
 

@@ -117,11 +117,15 @@ export function south(key: string, f: RouteFleet, path: string[], stage: number)
       if (f.DD >= 2 && (f.BBV || f.AO || f.AS || f.plus || f.drums >= 2 || f.landing >= 2)) {
         return go('H', '双驱逐与辅助舰、航速或运输装备条件达标');
       }
+      if (!f.equipmentReady && f.DD >= 2) return unknown('航线装备资料不可用', 'E', 'H');
       return go('E', '未满足绕行条件');
 
     case '5-4/1':
       if (f.carriers) return go('B', '含空母系');
       if (f.battleships >= 3 || f.heavy >= 5) return go('A', '大型舰或重巡系过多');
+      if (!f.equipmentReady && !(f.DD >= 4 || (f.DD === 3 && f.CL === 1))) {
+        return unknown('航线装备资料不可用', 'A', 'B');
+      }
       if (f.drums + f.landing >= 5) return go('B', '运输桶与大发搭载舰数合计至少 5');
       return go(f.DD >= 4 || (f.DD === 3 && f.CL === 1) ? 'B' : 'A', '按驱逐和轻巡数量判断');
     case '5-4/A':
@@ -146,6 +150,7 @@ export function south(key: string, f: RouteFleet, path: string[], stage: number)
     }
 
     case '5-5/1':
+      if (!f.equipmentReady && f.DD < 4) return unknown('航线装备资料不可用', 'A', 'B');
       return go(f.DD >= 4 || f.drums >= 4 || f.landing >= 4 ? 'A' : 'B', '按驱逐及运输装备搭载舰数判断');
     case '5-5/B':
       return go(f.CV >= 3 || f.battleships + f.CLT >= 4 || f.DD <= 1 ? 'K' : 'F', '按大型舰、雷巡和驱逐数量判断');

@@ -3,7 +3,7 @@ import { abilityDelegatorRegistry } from '@kit.TestKit';
 import fs from '@ohos.file.fs';
 import image from '@ohos.multimedia.image';
 import BuildProfile from 'BuildProfile';
-import { encode, replaceBytes, sha256 } from '../../../main/ets/infra/referenceData';
+import { decodeBase64, encode, replaceBytes, sha256 } from '../../../main/ets/infra/referenceData';
 import { AvatarCache } from '../../../main/ets/features/referenceData/avatarCache';
 import { AvatarIndex, avatarSize, validateAvatarIndex } from '../../../main/ets/features/game/avatarIndex';
 import { AVATAR_CACHE_BYTES, getShipAvatarPath, initializeAvatarResources } from '../../../main/ets/features/game/shipAvatar';
@@ -16,9 +16,9 @@ async function appPortrait(): Promise<Uint8Array> {
 
 async function samplePortrait(): Promise<Uint8Array> {
   if (BuildProfile.BUNDLED_AVATARS) return appPortrait();
-  // Only the matching lite test module contains this response fixture.
-  const ctx = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
-  return ctx.createModuleContext('entry_test').resourceManager.getRawFileContent('c4-avatar.png');
+  // A transparent 100x100 RGBA PNG. No game artwork is needed to exercise the platform decoder.
+  return decodeBase64('iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAYAAABw4pVUAAAAPklEQVR4nO3BMQEAAADCoPVPbQsvo' +
+    'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgKcBnKQAAaZ1lY4AAAAASUVORK5CYII=');
 }
 
 async function until(ready: () => boolean): Promise<void> {

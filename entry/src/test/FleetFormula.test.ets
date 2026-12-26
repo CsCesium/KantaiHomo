@@ -5,6 +5,11 @@ import {
   getBranchCoefficient, getTPBreakdown, LoSFleetType, VictoryRank,
 } from '../main/ets/features/calc';
 
+import config from '../main/resources/rawfile/data/route_config.json';
+import { installRouteConfig } from '../main/ets/features/routePrediction/configIndex';
+import { RouteConfigTable } from '../main/ets/features/routePrediction/configRules';
+import { nodeIcon, nodeType } from '../main/ets/features/routePrediction/display';
+import { RouteFleet } from '../main/ets/features/routePrediction/fleet';
 import transport from '../main/resources/rawfile/data/transport_points.json';
 import { installTransportPoints } from '../main/ets/features/calc/transport/transportIndex';
 import { TransportTable } from '../main/ets/features/calc/transport/transportRules';
@@ -14,6 +19,18 @@ import { LoSBranchTable } from '../main/ets/features/calc/los/branchRules';
 
 export default function fleetFormulaTest(): void {
   describe('fleetFormulas', () => {
+    it('loads route equipment and node styles independently of TP', 0, () => {
+      installRouteConfig(JSON.parse(JSON.stringify(config)) as RouteConfigTable);
+      const fleet = new RouteFleet([{ type: 2, speed: 10, name: 'DD',
+        equipment: [{ id: 68, type: 24 }, { id: 167, type: 46 }, { id: 75, type: 30 }, { id: 42, type: 12 }] }],
+        [0, 0, 0, 0]);
+      expect(fleet.landing).assertEqual(1);
+      expect(fleet.drums).assertEqual(1);
+      expect(fleet.radar).assertEqual(1);
+      expect(nodeIcon(0, '2')).assertEqual('icons/node/start_2.png');
+      expect(nodeType(91)).assertEqual('能动分歧');
+    });
+
     it('uses equipment type and counts patrol improvements even at zero base LoS', 0, () => {
       // CC_jabberwock observed a contribution between 0.84814358 and 0.84933079.
       const hayabusa = calcEquipLoSInfo(491, 26, 0, 2);

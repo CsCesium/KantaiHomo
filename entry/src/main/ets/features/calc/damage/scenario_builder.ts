@@ -10,6 +10,7 @@
  * remainder assigned to the normal attack.
  */
 
+import { scenarioIndex } from './scenarioIndex';
 import {
   DayAttackType,
   ScenarioAttack,
@@ -111,42 +112,6 @@ interface EquipCounts {
   bombTotal: number;
 }
 
-const NIGHT_ZUIUN_MASTER_ID = 490;
-const PHOTOELECTRIC_SUISEI_MASTER_ID = 320;
-const NIGHT_DIVE_BOMBER_MASTER_IDS: ReadonlySet<number> = new Set([552, 557, 558]);
-const REDUCED_MODIFIER_NIGHT_PLANE_MASTER_IDS: ReadonlySet<number> = new Set([
-  154, // 零戦62型(爆戦/岩井隊)
-  242, // Swordfish
-  243, // Swordfish Mk.II(熟練)
-  244, // Swordfish Mk.III(熟練)
-  PHOTOELECTRIC_SUISEI_MASTER_ID,
-]);
-const NARROW_DEPTH_CHARGE_MASTER_IDS: ReadonlySet<number> = new Set([226, 227, 378, 439, 488]);
-const DEPTH_CHARGE_PROJECTOR_MASTER_IDS: ReadonlySet<number> = new Set([44, 45, 287, 288, 377, 472, 569]);
-const UNCONDITIONAL_NIGHT_CARRIER_IDS: ReadonlySet<number> = new Set([
-  529, // 大鷹改二
-  536, // 神鷹改二
-  646, // 加賀改二護
-  889, // 雲鷹改二
-]);
-const UNCONDITIONAL_NIGHT_CARRIER_NAMES: ReadonlySet<string> = new Set([
-  'Graf Zeppelin',
-  'Graf Zeppelin改',
-  'Saratoga',
-  '大鷹改二',
-  '大鹰改二',
-  '神鷹改二',
-  '神鹰改二',
-  '雲鷹改二',
-  '云鹰改二',
-  '加賀改二護',
-  '加贺改二护',
-  'Lexington',
-  'Lexington改',
-  'Wasp',
-  'Wasp改',
-]);
-
 function isMainGun(t: number): boolean {
   return t === SlotItemEquipType.SmallCaliberMainGun
     || t === SlotItemEquipType.MediumCaliberMainGun
@@ -172,21 +137,20 @@ function nameContainsAny(name: string, fragments: ReadonlyArray<string>): boolea
 }
 
 function isNightZuiunEquip(equip: ScenarioEquip): boolean {
-  return equip.masterId === NIGHT_ZUIUN_MASTER_ID
-    || equip.name.indexOf('夜間瑞雲') >= 0
-    || equip.name.indexOf('夜间瑞云') >= 0;
+  return scenarioIndex !== null && (scenarioIndex.nightZuiun.has(equip.masterId)
+    || nameContainsAny(equip.name, scenarioIndex.nightZuiunFragments));
 }
 
 function isFullModifierNightPlane(equip: ScenarioEquip): boolean {
   return equip.iconType === SlotItemIconId.NightFighter
     || equip.iconType === SlotItemIconId.NightAttacker
-    || NIGHT_DIVE_BOMBER_MASTER_IDS.has(equip.masterId);
+    || scenarioIndex?.nightDiveBombers.has(equip.masterId) === true;
 }
 
 function isCarrierNightPowerPlane(equip: ScenarioEquip): boolean {
   return equip.onslot > 0
     && (isFullModifierNightPlane(equip)
-      || REDUCED_MODIFIER_NIGHT_PLANE_MASTER_IDS.has(equip.masterId));
+      || scenarioIndex?.reducedNightPlanes.has(equip.masterId) === true);
 }
 
 function isSonar(t: number): boolean {
@@ -198,20 +162,20 @@ function isDepthChargeAny(t: number): boolean {
 }
 
 function isMortar(equip: ScenarioEquip): boolean {
-  return isDepthChargeAny(equip.equipType) && nameContainsAny(equip.name, ['迫撃砲', '迫击炮']);
+  return scenarioIndex !== null && isDepthChargeAny(equip.equipType) && nameContainsAny(equip.name, scenarioIndex.mortarFragments);
 }
 
 function isDepthChargeProjector(equip: ScenarioEquip): boolean {
-  if (!isDepthChargeAny(equip.equipType)) return false;
-  return DEPTH_CHARGE_PROJECTOR_MASTER_IDS.has(equip.masterId)
-    || nameContainsAny(equip.name, ['投射機', '投射机', '噴進砲', '喷进炮', 'Weapon Alpha', 'Mk.32']);
+  if (!scenarioIndex || !isDepthChargeAny(equip.equipType)) return false;
+  return scenarioIndex.projectors.has(equip.masterId)
+    || nameContainsAny(equip.name, scenarioIndex.projectorFragments);
 }
 
 function isNarrowDepthCharge(equip: ScenarioEquip): boolean {
-  if (!isDepthChargeAny(equip.equipType)) return false;
-  if (NARROW_DEPTH_CHARGE_MASTER_IDS.has(equip.masterId)) return true;
+  if (!scenarioIndex || !isDepthChargeAny(equip.equipType)) return false;
+  if (scenarioIndex.depthCharges.has(equip.masterId)) return true;
   if (isMortar(equip) || isDepthChargeProjector(equip)) return false;
-  return nameContainsAny(equip.name, ['爆雷', 'Hedgehog', '短魚雷', '短鱼雷']);
+  return nameContainsAny(equip.name, scenarioIndex.depthChargeFragments);
 }
 
 function isAswAircraft(equip: ScenarioEquip): boolean {
@@ -254,8 +218,8 @@ function hasCarrierDayAttackAircraft(counts: EquipCounts): boolean {
 }
 
 function isUnconditionalNightCarrier(input: ShipScenarioInput): boolean {
-  return UNCONDITIONAL_NIGHT_CARRIER_IDS.has(input.shipMasterId)
-    || UNCONDITIONAL_NIGHT_CARRIER_NAMES.has(input.shipName);
+  return scenarioIndex !== null && (scenarioIndex.nightCarriers.has(input.shipMasterId)
+    || scenarioIndex.nightCarrierNames.has(input.shipName));
 }
 
 function countEquips(equips: ReadonlyArray<ScenarioEquip>): EquipCounts {
@@ -323,9 +287,9 @@ function countEquips(equips: ReadonlyArray<ScenarioEquip>): EquipCounts {
     }
     if (embarked && eq.iconType === SlotItemIconId.NightFighter) counts.nightFighter += 1;
     if (embarked && eq.iconType === SlotItemIconId.NightAttacker) counts.nightAttacker += 1;
-    if (embarked && NIGHT_DIVE_BOMBER_MASTER_IDS.has(eq.masterId)) counts.nightDiveBomber += 1;
+    if (embarked && scenarioIndex?.nightDiveBombers.has(eq.masterId)) counts.nightDiveBomber += 1;
     if (isCarrierNightPowerPlane(eq)) counts.carrierNightPlane += 1;
-    if (embarked && eq.masterId === PHOTOELECTRIC_SUISEI_MASTER_ID) counts.photoNightBomber += 1;
+    if (embarked && scenarioIndex?.photoBombers.has(eq.masterId)) counts.photoNightBomber += 1;
     if (embarked && isNightZuiunEquip(eq)) {
       counts.nightZuiun += 1;
     }
@@ -800,7 +764,8 @@ export function buildShipBattleScenarios(input: ShipScenarioInput): ShipBattleSc
   return {
     day: buildDayScenarios(input, counts),
     torpedo: buildTorpedoScenarios(input, counts),
-    asw: buildAntiSubmarineScenarios(input, counts),
-    night: buildNightScenarios(input, counts),
+    // Day and torpedo estimates remain usable if both local scenario sources fail.
+    asw: scenarioIndex ? buildAntiSubmarineScenarios(input, counts) : [],
+    night: scenarioIndex ? buildNightScenarios(input, counts) : [],
   };
 }

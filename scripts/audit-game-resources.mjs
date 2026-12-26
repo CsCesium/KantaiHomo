@@ -1,6 +1,5 @@
 // Run after npm ci. Reads the working tree without modifying resources or contacting a server.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import ts from 'typescript';
@@ -14,8 +13,8 @@ const list = dir => readdirSync(join(raw, dir), { recursive: true, withFileTypes
 const sum = numbers => numbers.reduce((a, b) => a + b, 0);
 const distinct = values => new Set(values).size;
 
-console.log('Working tree, bytes (rows with nested paths overlap)');
-console.table(['.', 'data', 'ship/avatar', 'icons', 'icons/equip', 'icons/node', 'test'].map(dir => {
+console.log('Application source tree, bytes (nested rows overlap; portraits live in the private repository)');
+console.table(['.', 'data', 'icons', 'icons/equip', 'icons/node', 'test'].map(dir => {
   const files = list(dir);
   return { dir, files: files.length, bytes: sum(files.map(f => statSync(f).size)) };
 }));
@@ -43,6 +42,8 @@ dataset('aaci_ships', d => distinct(Object.values(d.groups).flat()));
 dataset('aaci_parameters', d => d.types.length);
 dataset('special_attacks', d => Object.keys(d.flagships).length + Object.keys(d.partners).length);
 dataset('los_branches', d => d.branches.length);
+dataset('route_config', d => d.landingCraftIds.length + d.drumIds.length + d.radarTypes.length + d.nodeTypes.length + 1);
+dataset('damage_scenarios', d => sum(Object.values(d).filter(Array.isArray).map(list => list.length)));
 dataset('transport_points', d => d.shipTypes.length + d.shipBonuses.length +
   sum(d.equipment.map(group => group.types.length + group.ids.length)));
 const { maps, names } = dataset('routes', d => d.maps.length);
@@ -64,27 +65,9 @@ console.log({
   encounters: sum(nodes.map(n => n.enemies.length)), enemyNames: Object.keys(names).length,
 });
 
-const avatars = readdirSync(join(raw, 'ship/avatar'));
-const canonical = new Set(avatars.filter(name => /^[1-9]\d{0,5}\.png$/.test(name)));
-const images = new Map();
-let avatarBytes = 0;
-for (const name of canonical) {
-  const bytes = read('ship/avatar/' + name);
-  avatarBytes += bytes.length;
-  images.set(createHash('sha256').update(bytes).digest('hex'), bytes.length);
-}
-const uniqueBytes = sum([...images.values()]);
-console.log('Numeric avatar paths:', canonical.size, 'bytes:', avatarBytes);
-console.log('Unique avatar objects:', images.size, 'bytes:', uniqueBytes, 'duplicate bytes:', avatarBytes - uniqueBytes);
-for (const name of avatars.filter(name => !canonical.has(name))) {
-  const target = Number.parseInt(name, 10) + '.png';
-  const same = canonical.has(target) && read('ship/avatar/' + name).equals(read('ship/avatar/' + target));
-  console.log('Non-numeric avatar:', name, same ? 'identical to ' + target : 'review manually');
-}
-
-// Count explicit top-level tables, excluding branches, inline conditions and runtime state.
+// Watch for reintroduction of the last two tables from the original inventory.
+// This does not count inline formulas, route decisions or runtime state.
 const candidates = {
-  'calc/damage/scenario_builder.ts': /_IDS$/,
   'routePrediction/fleet.ts': /^LANDING_CRAFT$/,
   'routePrediction/display.ts': /^TYPES$/,
 };

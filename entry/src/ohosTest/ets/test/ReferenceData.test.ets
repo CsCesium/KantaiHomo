@@ -3,7 +3,8 @@ import { abilityDelegatorRegistry } from '@kit.TestKit';
 import fs from '@ohos.file.fs';
 import { setAppContext } from '../../../main/ets/infra/appContext';
 import { encode, replaceBytes, utf8 } from '../../../main/ets/infra/referenceData';
-import { bundledEquipment, bundledExpeditions, bundledQuests, loadRemodel } from '../../../main/ets/features/referenceData';
+import { parseRemodel } from '../../../main/ets/domain/models/remodel';
+import { bundledEquipment, bundledExpeditions, bundledQuests } from '../../../main/ets/features/referenceData';
 import { evaluateExpedition, expeditionConditionLines } from '../../../main/ets/features/expedition/expeditionCheck';
 import { ExpeditionTable, validateExpeditions } from '../../../main/ets/features/expedition/expeditionRules';
 import { expeditionFleet } from './expeditionFixture';
@@ -11,8 +12,8 @@ import { EquipmentIndex } from '../../../main/ets/features/panel/equipmentClassi
 import type { EquipmentRules } from '../../../main/ets/features/panel/equipmentRules';
 import { validateQuestTables } from '../../../main/ets/features/quests/tables';
 import { QuestCounter } from '../../../main/ets/features/quests/counter';
-import { authenticate, checkCandidate, parseRouteAtlas } from '../../../main/ets/features/referenceData/manifest';
-import { RemodelStore } from '../../../main/ets/features/referenceData/store';
+import { authenticate, checkCandidate, parseRouteAtlas, readChannel } from '../../../main/ets/features/referenceData/manifest';
+import { RemodelStore, RouteConfigStore } from '../../../main/ets/features/referenceData/store';
 import { SIGNED_BETA_V1 } from './betaFixture';
 
 export default function referenceDataTest() {
@@ -102,12 +103,33 @@ export default function referenceDataTest() {
       expect(rejected).assertTrue();
     });
 
+    it('keeps optional groups local on r1 and rejects r1 on older clients', 0, async () => {
+      const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
+      const root = await fs.mkdtemp(context.cacheDir + '/reference-compat-XXXXXX');
+      try {
+        const signed = await readChannel(SIGNED_BETA_V1);
+        const optional = new RouteConfigStore(root, 1000011);
+        await optional.refresh(false, Promise.resolve(signed));
+        expect((await optional.snapshot()) === null).assertTrue();
+        expect((await optional.trusted()) === null).assertTrue();
+
+        const old = new RemodelStore(root, 1000010);
+        let rejected = false;
+        try { await old.refresh(false, Promise.resolve(signed)); } catch (_) { rejected = true; }
+        expect(rejected).assertTrue();
+        expect((await old.trusted()) === null).assertTrue();
+        expect(old.due()).assertFalse();
+      } finally {
+        await fs.rmdir(root);
+      }
+    });
+
     it('restores a verified snapshot offline and rejects corrupt cache files', 0, async () => {
       // The test ability runs separately from EntryAbility. Only use its own fresh temp directory.
       const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
-      setAppContext(context);
-      const bundled = await loadRemodel();
-      expect(bundled.source).assertEqual('随包');
+      // The installed app may already have selected a newer Beta table.
+      const bundled = parseRemodel(utf8(await context.resourceManager.getRawFileContent('data/improvement.json')));
+      expect(bundled.count).assertEqual(372);
       const manifest = await authenticate(SIGNED_BETA_V1, 1000011);
       const root = await fs.mkdtemp(context.cacheDir + '/a4-cache-XXXXXX');
       const dir = root + '/reference-data/beta/v1/';
@@ -115,12 +137,20 @@ export default function referenceDataTest() {
       const index = encode(JSON.stringify({ envelope: SIGNED_BETA_V1, checkedAt: 0 }));
       try {
         // Beta r1 was signed over the compact form of the original bundled fallback.
-        await replaceBytes(object, encode(JSON.stringify(bundled.data)));
+        await replaceBytes(object, encode(JSON.stringify(bundled)));
         await replaceBytes(dir + 'active.json', index);
         const store = new RemodelStore(root, 1000011);
         const cold = await store.snapshot();
         expect(cold?.data.count).assertEqual(372);
         expect(cold?.previous).assertFalse();
+        expect(store.due()).assertTrue();
+
+        let failed = false;
+        try { await store.refresh(false, readChannel('{')); } catch (_) { failed = true; }
+        expect(failed).assertTrue();
+        expect(store.due()).assertFalse();
+        expect((await store.snapshot())?.manifest.digest).assertEqual(manifest.digest);
+        expect((await store.status()).checkedAt).assertEqual(0);
 
         await store.rollback(1, 0);
         const held = new RemodelStore(root, 1000011);
@@ -140,9 +170,10 @@ export default function referenceDataTest() {
         expect(backup?.manifest.revision).assertEqual(1);
 
         await replaceBytes(object, encode('truncated'));
-        const corrupt = await new RemodelStore(root, 1000011).snapshot();
-        expect(corrupt === null).assertTrue();
-        expect((await loadRemodel()).data.count).assertEqual(bundled.data.count);
+        const corrupt = new RemodelStore(root, 1000011);
+        expect((await corrupt.snapshot()) === null).assertTrue();
+        expect((await corrupt.status()).pendingRevision).assertEqual(1);
+        expect(corrupt.due()).assertTrue();
       } finally {
         await fs.rmdir(root);
       }

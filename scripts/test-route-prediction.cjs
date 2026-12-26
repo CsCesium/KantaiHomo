@@ -32,12 +32,136 @@ const losCalc = load(path.join(losPath, 'los_calculator'));
 const { installLoSBranches } = load(path.join(losPath, 'branchIndex'));
 const bundledLoS = require('../entry/src/main/resources/rawfile/data/los_branches.json');
 installLoSBranches(bundledLoS);
+const bundledConfig = require('../entry/src/main/resources/rawfile/data/route_config.json');
+const { installRouteConfig } = load(path.join(routes, 'configIndex'));
+installRouteConfig(bundledConfig);
 
 function fleet(types, speed = 10, scores = [40, 80, 100, 120]) {
   return new RouteFleet(types.split(' ').map(type => ({
     type: ShipType[type], name: type, speed, equipment: [],
   })), scores);
 }
+
+function replayRouteConfig() {
+  const { nodeIcon, nodeType } = load(path.join(routes, 'display'));
+  const { islands } = load(path.join(routes, 'rules/islands'));
+  const { north } = load(path.join(routes, 'rules/north'));
+  const { south } = load(path.join(routes, 'rules/south'));
+  const hash = require('node:crypto').createHash('sha256');
+  const record = row => hash.update(JSON.stringify(row));
+  let decisions = 0, nodes = 0;
+  for (const m of atlas.maps) for (const node of m.nodes) {
+    record([m.id, node.id, nodeType(node.type), nodeIcon(node.type, node.id)]);
+    nodes++;
+  }
+  for (const type of [-1, ...Array.from({ length: 16 }, (_, i) => i), 90, 91, 999]) {
+    record([nodeType(type), nodeIcon(type), nodeIcon(type, '2')]);
+  }
+  const landingIds = [68, 166, 167, 193, 409, 436, 449, 525, 526, 230, 408, 99999];
+  for (const types of ['CA CA CA CA DD DD', 'CL DD DD DD DD DD', 'CL DD DD DD DD AO', 'FBB CA CA CL DD DD']) {
+    for (const speed of [5, 10, 15, 20]) for (const craft of landingIds) {
+      for (const type of [12, 13, 93]) for (let k = 0; k <= 6; k++) for (let d = 0; d <= 6; d++) {
+        const { ships, scores } = fleet(types, speed);
+        for (const [i, ship] of ships.entries()) {
+          if (i < k) ship.equipment.push({ id: craft, type: 24 }, { id: craft, type: 24 });
+          if (i < d) ship.equipment.push({ id: 75, type: 30 }, { id: 75, type: 30 });
+          if (i < k) ship.equipment.push({ id: 42, type }, { id: 42, type });
+        }
+        const f = new RouteFleet(ships, scores);
+        record([f.landing, f.drums, f.radar]);
+        record([islands('2-5/1', f), north('3-2/C', f), north('3-2/G', f),
+          south('5-3/K', f, [], 1), south('5-4/1', f, [], 1), south('5-5/1', f, [], 1)]);
+        decisions += 6;
+      }
+    }
+  }
+  return { nodes, decisions, digest: hash.digest('hex') };
+}
+
+test('the bundled route config reproduces pre-D9 equipment decisions, node labels and icon paths', () => {
+  assert.deepEqual(replayRouteConfig(), { nodes: 530, decisions: 169344,
+    digest: '774eb50914033b0a42628cf145e04f4fc7b35930dced09a09442bbf8bd12fce4' });
+});
+
+test('updated routing lists change carrier counts and forks, with the existing fleet snapshot intact', t => {
+  t.after(() => installRouteConfig(bundledConfig));
+  const base = fleet('CA CA CL DD DD AO');
+  for (const ship of base.ships.slice(0, 4)) {
+    ship.equipment = [{ id: 9001, type: 24 }, { id: 9001, type: 24 }, { id: 9002, type: 200 }];
+  }
+  const old = new RouteFleet(base.ships, base.scores);
+  const config = structuredClone(bundledConfig);
+  config.landingCraftIds = [9001];
+  config.drumIds = [9002];
+  config.radarTypes = [200];
+  installRouteConfig(config);
+  const next = new RouteFleet(base.ships, base.scores);
+  assert.deepEqual([old.drums, old.radar, old.landing], [0, 0, 0]);
+  assert.deepEqual([next.drums, next.radar, next.landing], [4, 4, 4]);
+  const chance = f => predictRoute(map('5-4'), f).nodes.find(n => n.id === 'B').probability;
+  assert.equal(chance(old), 0);
+  assert.equal(chance(next), 1);
+  const legacy = new RouteFleet([{ ...base.ships[0], equipment: [{ id: 68, type: 12 }, { id: 75, type: 13 }] }], base.scores);
+  assert.deepEqual([legacy.drums, legacy.radar, legacy.landing], [0, 0, 0]);
+});
+
+test('node styles use only packaged icons, preserve second start and isolate failed installations', t => {
+  t.after(() => installRouteConfig(bundledConfig));
+  const { nodeIcon, nodeType } = load(path.join(routes, 'display'));
+  const { ROUTE_ICONS } = load(path.join(routes, 'configRules'));
+  for (const icon of [...ROUTE_ICONS, 'unknown']) {
+    assert(fs.existsSync(path.join(root, 'resources/rawfile/icons/node', icon + '.png')), icon);
+  }
+  const config = structuredClone(bundledConfig);
+  const battle = config.nodeTypes.find(n => n.type === 4);
+  battle.name = '普通战斗';
+  battle.icon = 'night';
+  config.secondStartIcon = 'start_1';
+  config.landingCraftIds.push(9001);
+  installRouteConfig(config);
+  battle.name = '修改后';
+  battle.icon = '../missing';
+  config.landingCraftIds.pop();
+  assert.throws(() => installRouteConfig(config));
+  assert.equal(nodeType(4), '普通战斗');
+  assert.equal(nodeIcon(4, '2'), 'icons/node/night.png');
+  assert.equal(nodeIcon(0, '2'), 'icons/node/start_1.png');
+  assert.equal(nodeType(-1), '未知节点');
+  assert.equal(nodeIcon(-1, '2'), 'icons/node/unknown.png');
+  const { chartLayout } = load(path.join(routes, 'chart'));
+  const view = chartLayout(predictRoute(map('5-6'), null, new Map(), 4), 320);
+  assert.equal(view.nodes.find(n => n.id === '2').icon, 'icons/node/start_1.png');
+  assert.equal(view.nodes.find(n => n.id === 'Q2').icon, 'icons/node/night.png');
+  assert.equal(new RouteFleet([{ ...fleet('DD').ships[0], equipment: [{ id: 9001 }] }], []).landing, 1);
+});
+
+test('missing configuration leaves map browsing and unrelated decisions available, then retries locally', () => {
+  const fresh = new Map();
+  const { nodeIcon, nodeType } = load(path.join(routes, 'display'), fresh);
+  const { islands } = load(path.join(routes, 'rules/islands'), fresh);
+  const { north } = load(path.join(routes, 'rules/north'), fresh);
+  const { south } = load(path.join(routes, 'rules/south'), fresh);
+  const { RouteFleet: FreshFleet } = load(path.join(routes, 'fleet'), fresh);
+  const make = (types, speed = 10) => new FreshFleet(fleet(types, speed).ships, [40, 80, 120, 160]);
+  const slow = make('CA CA CA CA DD DD');
+  const fast = make('CL DD DD DD DD DD', 20);
+  assert.equal(slow.equipmentReady, false);
+  assert.equal(nodeType(5), '未知节点');
+  assert.equal(nodeIcon(0, '2'), 'icons/node/unknown.png');
+  for (const decision of [islands('2-5/1', slow), north('3-2/C', fast), north('3-2/G', fast),
+    south('5-3/K', slow, [], 1), south('5-4/1', slow, [], 1), south('5-5/1', slow, [], 1)]) {
+    assert.match(decision.reason, /不可用/);
+    assert(decision.options.length === 2 && decision.options.every(o => o.probability === null));
+  }
+  assert.equal(south('5-5/1', fast, [], 1).options[0].probability, 1);
+  assert.equal(north('3-2/C', slow).options[0].to, 'A');
+  const { predictRoute: predict } = load(path.join(routes, 'predict'), fresh);
+  assert(predict(map('5-4'), slow).nodes.length > 0);
+  load(path.join(routes, 'configIndex'), fresh).installRouteConfig(bundledConfig);
+  assert.equal(nodeType(5), '首领战');
+  assert.equal(nodeIcon(0, '2'), 'icons/node/start_2.png');
+  assert.equal(north('3-2/C', make('CL DD DD DD DD DD', 20)).options[0].to, 'G');
+});
 
 function replayLoSBranches() {
   const hash = require('node:crypto').createHash('sha256');
@@ -240,6 +364,7 @@ function overlayHost(overrides = {}) {
   const data = { ...load(path.join(routes, 'display')), predictRoute, branchGuide,
     loadRoutes: async () => structuredClone(atlas),
     loadLoSBranches: async () => true,
+    loadRouteConfig: async () => true,
     Scroller: class {}, getGameServerUrl: () => null, getCombinedFleetType: () => 0,
     getActiveUserKey: () => 'default', kvGetString: async () => '', kvSet: async () => {},
     firstFleet: async () => null, getMapGauges: () => [{mapId: 56, gaugeNum: 3}],
@@ -257,6 +382,25 @@ async function openOverlay(Overlay = overlayHost()) {
   assert.equal(page.error, '');
   return page;
 }
+
+test('the route page loads equipment config before resolving the fleet and retries on refresh', async () => {
+  const calls = [];
+  let ready = false;
+  const page = await openOverlay(overlayHost({
+    loadRouteConfig: async () => { calls.push('config'); return ready; },
+    firstFleet: async () => { calls.push('fleet'); return null; },
+    kvGetString: async () => '5-4',
+  }));
+  assert.equal(page.current.id, '5-4');
+  assert.equal(page.configReady, false);
+  assert.deepEqual(calls, ['config', 'fleet']);
+  ready = true;
+  await page.refresh();
+  assert.equal(page.configReady, true);
+  assert.equal(page.current.id, '5-4');
+  assert.deepEqual(calls, ['config', 'fleet', 'config', 'fleet']);
+  page.aboutToDisappear();
+});
 
 test('the route page waits for the local LoS table before applying the saved map', async () => {
   let release;

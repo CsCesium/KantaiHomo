@@ -1,9 +1,12 @@
-import { describe, it, expect } from '@ohos/hypium';
+import { beforeAll, describe, it, expect } from '@ohos/hypium';
 import {
   NIGHT_BATTLE_CAP,
   carrierNightBasePower,
   finalPreCapModifierAttackPower,
 } from '../main/ets/features/calc/damage/attack_power';
+import scenarioData from '../main/resources/rawfile/data/damage_scenarios.json';
+import { installDamageScenarios } from '../main/ets/features/calc/damage/scenarioIndex';
+import { DamageScenarioTable } from '../main/ets/features/calc/damage/scenarioRules';
 import { buildShipBattleScenarios } from '../main/ets/features/calc/damage/scenario_builder';
 import {
   DayAttackType,
@@ -103,6 +106,23 @@ function makeJetCarrierInput(equips: ScenarioEquip[]): ShipScenarioInput {
 
 export default function damageTest(): void {
   describe('damage', () => {
+    beforeAll(() => {
+      installDamageScenarios(scenarioData as DamageScenarioTable);
+    });
+
+    it('recognizes an unconditional night carrier and a photoelectric cut-in', 0, () => {
+      const carrier = makeSurfaceInput(ShipType.CV, 100);
+      expect(buildShipBattleScenarios(carrier).night.length).assertEqual(0);
+      carrier.shipMasterId = 529;
+      expect(buildShipBattleScenarios(carrier).night.length).assertEqual(1);
+      const bomber = makeCarrierAircraft(SlotItemEquipType.CarrierDiveBomber, '', 8);
+      bomber.masterId = 320;
+      carrier.equips = [makeNightAttacker(), bomber];
+      const night = buildShipBattleScenarios(carrier).night;
+      expect(night.length).assertEqual(2);
+      expect(night[0].modifier).assertEqual(1.2);
+    });
+
     it('calculates carrier night air attack power per embarked slot', 0, () => {
       const basePower = carrierNightBasePower(67, [
         {

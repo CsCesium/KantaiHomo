@@ -26,6 +26,9 @@ signing/
 *.csr
 *.p7b
 
+# Portrait sources belong in the private resources repository.
+/entry/src/main/resources/rawfile/ship/avatar/
+
 # build outputs
 /dist/*
 !/dist/generate-checksum.sh

@@ -1,4 +1,4 @@
-import { loadLoSBranches, loadRoutes } from '../../../../features/referenceData';
+import { loadLoSBranches, loadRouteConfig, loadRoutes } from '../../../../features/referenceData';
 import { Formation, FormationNameJP } from '../../../../domain/models/enums/battle';
 import { getCombinedFleetType, getGameServerUrl, getMapGauges, subscribeGameState } from '../../../../features/state';
 import { firstFleet } from '../../../../features/routePrediction/firstFleet';
@@ -34,6 +34,7 @@ export default struct RoutePredictionPage {
   @Local private stage: number = 1;
   @Local private server: string | null = null;
   @Local private fleet: RouteFleet | null = null;
+  @Local private configReady: boolean = true;
   @Local private combined: boolean = false;
   @Local private prediction: Prediction = { nodes: [], edges: [], paths: [] };
   @Local private selected: string = '';
@@ -83,6 +84,7 @@ export default struct RoutePredictionPage {
   private async refresh(): Promise<void> {
     this.server = getGameServerUrl();
     this.combined = getCombinedFleetType() > 0;
+    this.configReady = await loadRouteConfig();
     this.fleet = await firstFleet();
     if (this.current) this.recalculate(this.selected);
   }
@@ -193,12 +195,16 @@ export default struct RoutePredictionPage {
         Text('第一舰队').fontSize(14).fontColor(MAIN).fontWeight(FontWeight.Bold)
         if (this.fleet) {
           Text((this.fleet.fastest ? '最速' : this.fleet.plus ? '高速+' : this.fleet.fast ? '高速' : '低速') +
-            '  ·  电探 ' + this.fleet.radar + ' 艘').fontSize(12).fontColor(ACCENT)
+            (this.fleet.equipmentReady ? '  ·  电探 ' + this.fleet.radar + ' 艘' : '')).fontSize(12).fontColor(ACCENT)
         }
         Blank()
         Text('刷新').fontColor(ACCENT).fontSize(13).height(28).width(40).textAlign(TextAlign.End)
           .onClick(() => { void this.refresh(); })
       }.width('100%')
+      if (!this.configReady) {
+        Text('航线配置不可用，部分分歧及节点信息未知。可点刷新重试。')
+          .fontColor(GOLD).fontSize(12).width('100%')
+      }
       if (this.fleet) {
         Text(this.fleet.ships.map(s => s.name).join('  ·  ')).fontSize(13).fontColor(MAIN).lineHeight(19).width('100%')
         Text('索敌  ' + this.fleet.scores.map((score: number, i: number) => '×' + (i + 1) + ' ' + score.toFixed(2)).join('   '))

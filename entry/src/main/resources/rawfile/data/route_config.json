@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "landingCraftIds": [
+    68,
+    166,
+    167,
+    193,
+    409,
+    436,
+    449,
+    525,
+    526
+  ],
+  "drumIds": [
+    75
+  ],
+  "radarTypes": [
+    12,
+    13
+  ],
+  "nodeTypes": [
+    {
+      "type": 0,
+      "name": "起点",
+      "icon": "start_1"
+    },
+    {
+      "type": 1,
+      "name": "无战斗",
+      "icon": "empty"
+    },
+    {
+      "type": 2,
+      "name": "资源点",
+      "icon": "resource"
+    },
+    {
+      "type": 3,
+      "name": "漩涡",
+      "icon": "vortex"
+    },
+    {
+      "type": 4,
+      "name": "战斗点",
+      "icon": "battle"
+    },
+    {
+      "type": 5,
+      "name": "首领战",
+      "icon": "boss"
+    },
+    {
+      "type": 6,
+      "name": "运输点",
+      "icon": "landing"
+    },
+    {
+      "type": 7,
+      "name": "航空战",
+      "icon": "air_battle"
+    },
+    {
+      "type": 8,
+      "name": "终点",
+      "icon": "port"
+    },
+    {
+      "type": 9,
+      "name": "航空资源点",
+      "icon": "resource"
+    },
+    {
+      "type": 10,
+      "name": "空袭战",
+      "icon": "air_strike"
+    },
+    {
+      "type": 11,
+      "name": "夜战",
+      "icon": "night"
+    },
+    {
+      "type": 12,
+      "name": "夜转昼战",
+      "icon": "night_to_day"
+    },
+    {
+      "type": 13,
+      "name": "远程炮击",
+      "icon": "map_main_17"
+    },
+    {
+      "type": 14,
+      "name": "泊地修理",
+      "icon": "empty"
+    },
+    {
+      "type": 15,
+      "name": "潜水空袭",
+      "icon": "map_main_18"
+    },
+    {
+      "type": 90,
+      "name": "无战斗",
+      "icon": "empty"
+    },
+    {
+      "type": 91,
+      "name": "能动分歧",
+      "icon": "empty"
+    }
+  ],
+  "secondStartIcon": "start_2"
+}

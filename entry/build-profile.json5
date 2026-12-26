@@ -1,9 +1,12 @@
 {
   "apiType": "stageMode",
   "buildOption": {
+    "resOptions": {
+      "ignoreResourcePattern": ["**/.*", "avatar"]
+    },
     "arkOptions": {
       "buildProfileFields": {
-        "BUNDLED_AVATARS": true
+        "BUNDLED_AVATARS": false
       }
     }
   },

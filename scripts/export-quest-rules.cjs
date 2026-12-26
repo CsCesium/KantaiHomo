@@ -8,11 +8,13 @@ const validators = new Map([
   ['--equipment-display', 'features/panel/equipmentDisplayRules.ts'],
   ['--opening-asw', 'features/panel/openingAswRules.ts'],
   ['--aaci-ships', 'features/calc/aaci/shipRules.ts'],
+  ['--damage-scenarios', 'features/calc/damage/scenarioRules.ts'],
   ['--transport-points', 'features/calc/transport/transportRules.ts'],
   ['--los-branches', 'features/calc/los/branchRules.ts'],
   ['--special-attacks', 'features/calc/rate/specialAttackRules.ts'],
   ['--aaci-parameters', 'features/calc/aaci/parameterRules.ts'],
   ['--expeditions', 'features/expedition/expeditionRules.ts'],
+  ['--route-config', 'features/routePrediction/configRules.ts'],
   ['--routes', 'features/routePrediction/atlasRules.ts'],
   ['--avatars', 'features/game/avatarIndex.ts'],
 ]);

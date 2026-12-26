@@ -50,6 +50,7 @@ import {
 import type { ResourceCacheStats } from '../../features/resourceCache';
 import { APP_STORAGE_SHIP_MODS_ENABLED } from '../../features/shipMods/model';
 import ReferenceDataPanel from './components/ReferenceDataPanel';
+import SettingsSection from './components/SettingsSection';
 
 @Entry
 @Component
@@ -560,17 +561,6 @@ struct Setting {
   // ── Builders ───────────────────────────────────────────────────
 
   @Builder
-  private SectionHeader(title: string) {
-    Text(title)
-      .fontSize(11)
-      .fontWeight(FontWeight.Medium)
-      .fontColor('#3A5A70')
-      .letterSpacing(1.5)
-      .padding({ left: 4, top: 20, bottom: 8 })
-      .width('100%')
-  }
-
-  @Builder
   private FieldLabel(label: string) {
     Text(label)
       .fontSize(13)
@@ -988,505 +978,535 @@ struct Setting {
 
       // ── Scrollable content ─────────────────────────────────────
       Scroll() {
-        Column() {
-          this.SectionHeader('游戏资料更新')
-          ReferenceDataPanel()
-
-          // ── SECTION: 游戏配置 ─────────────────────────────────
-          this.SectionHeader('游戏配置')
-
-          Column({ space: 12 }) {
-            Column({ space: 0 }) {
-              this.FieldLabel('主页 URL')
-              TextInput({ text: this.homeUrl, placeholder: HOME_URL })
-                .fontSize(13)
-                .fontColor('#90B0C0')
-                .caretColor('#6A9AB5')
-                .backgroundColor('#0C1822')
-                .border({ width: 1, color: this.configDirty ? '#2A4A60' : '#141E2A' })
-                .borderRadius(8)
-                .height(44)
-                .onChange((v) => {
-                  this.homeUrl = v;
-                  this.configDirty = true;
-                })
-            }
-
-            Column({ space: 0 }) {
-              this.FieldLabel('User Agent')
-              TextInput({ text: this.userAgent, placeholder: '留空使用默认 UA' })
-                .fontSize(11)
-                .fontColor('#90B0C0')
-                .caretColor('#6A9AB5')
-                .backgroundColor('#0C1822')
-                .border({ width: 1, color: this.configDirty ? '#2A4A60' : '#141E2A' })
-                .borderRadius(8)
-                .height(44)
-                .onChange((v) => {
-                  this.userAgent = v;
-                  this.configDirty = true;
-                })
-            }
-
-            Row({ space: 10 }) {
-              this.ActionBtn('重置默认', '#5A7A8A', () => { void this.resetConfig(); })
-              this.ActionBtn('保存配置', this.configDirty ? '#6A9AB5' : '#3A5060', () => { void this.saveConfig(); })
-            }
+        Column({ space: 8 }) {
+          SettingsSection({
+            sectionId: 'reference', title: '游戏资料更新',
+            summary: '版本与头像缓存'
+          }) {
+            ReferenceDataPanel()
           }
-          .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-          .backgroundColor('#0C1420')
-          .borderRadius(10)
-          .border({ width: 1, color: '#15202C' })
-          .width('100%')
 
-          Text('配置更改需重新进入游戏后生效')
-            .fontSize(11)
-            .fontColor('#2A3A45')
-            .padding({ left: 4, top: 4 })
+          SettingsSection({
+            sectionId: 'game', title: '游戏配置',
+            summary: this.configDirty ? '未保存' : '主页与 User Agent',
+            warning: this.configDirty
+          }) {
+            Column({ space: 12 }) {
+              Column({ space: 0 }) {
+                this.FieldLabel('主页 URL')
+                TextInput({ text: this.homeUrl, placeholder: HOME_URL })
+                  .fontSize(13)
+                  .fontColor('#90B0C0')
+                  .caretColor('#6A9AB5')
+                  .backgroundColor('#0C1822')
+                  .border({ width: 1, color: this.configDirty ? '#2A4A60' : '#141E2A' })
+                  .borderRadius(8)
+                  .height(44)
+                  .onChange((v) => {
+                    this.homeUrl = v;
+                    this.configDirty = true;
+                  })
+              }
 
-          // ── SECTION: 账号 / 自动填充 ──────────────────────────
-          this.SectionHeader('账号 / 自动填充')
+              Column({ space: 0 }) {
+                this.FieldLabel('User Agent')
+                TextInput({ text: this.userAgent, placeholder: '留空使用默认 UA' })
+                  .fontSize(11)
+                  .fontColor('#90B0C0')
+                  .caretColor('#6A9AB5')
+                  .backgroundColor('#0C1822')
+                  .border({ width: 1, color: this.configDirty ? '#2A4A60' : '#141E2A' })
+                  .borderRadius(8)
+                  .height(44)
+                  .onChange((v) => {
+                    this.userAgent = v;
+                    this.configDirty = true;
+                  })
+              }
 
-          Column({ space: 12 }) {
-            Column({ space: 0 }) {
-              this.FieldLabel('用户名 / 邮箱')
-              TextInput({ text: this.username, placeholder: 'DMM 账号' })
-                .fontSize(14)
-                .fontColor('#90B0C0')
-                .caretColor('#6A9AB5')
-                .backgroundColor('#0C1822')
-                .border({ width: 1, color: this.accountDirty ? '#2A4A60' : '#141E2A' })
-                .borderRadius(8)
-                .height(44)
-                .onChange((v) => {
-                  this.username = v;
-                  this.accountDirty = true;
-                })
+              Row({ space: 10 }) {
+                this.ActionBtn('重置默认', '#5A7A8A', () => { void this.resetConfig(); })
+                this.ActionBtn('保存配置', this.configDirty ? '#6A9AB5' : '#3A5060', () => { void this.saveConfig(); })
+              }
             }
+            .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+            .backgroundColor('#0C1420')
+            .borderRadius(10)
+            .border({ width: 1, color: '#15202C' })
+            .width('100%')
 
-            Column({ space: 0 }) {
-              Row() {
-                this.FieldLabel('密码')
-                Blank()
-                Text(this.showPassword ? '隐藏' : '显示')
+            Text('配置更改需重新进入游戏后生效')
+              .fontSize(11)
+              .fontColor('#2A3A45')
+              .padding({ left: 4, top: 4 })
+          }
+
+          SettingsSection({
+            sectionId: 'account', title: '账号 / 自动填充',
+            summary: this.accountDirty ? '未保存' : 'DMM 登录',
+            warning: this.accountDirty, onCollapse: () => { this.showPassword = false; }
+          }) {
+            Column({ space: 12 }) {
+              Column({ space: 0 }) {
+                this.FieldLabel('用户名 / 邮箱')
+                TextInput({ text: this.username, placeholder: 'DMM 账号' })
+                  .fontSize(14)
+                  .fontColor('#90B0C0')
+                  .caretColor('#6A9AB5')
+                  .backgroundColor('#0C1822')
+                  .border({ width: 1, color: this.accountDirty ? '#2A4A60' : '#141E2A' })
+                  .borderRadius(8)
+                  .height(44)
+                  .onChange((v) => {
+                    this.username = v;
+                    this.accountDirty = true;
+                  })
+              }
+
+              Column({ space: 0 }) {
+                Row() {
+                  this.FieldLabel('密码')
+                  Blank()
+                  Text(this.showPassword ? '隐藏' : '显示')
+                    .fontSize(12)
+                    .fontColor('#3A5A6A')
+                    .padding({ right: 4, bottom: 4 })
+                    .onClick(() => { this.showPassword = !this.showPassword; })
+                }
+                .width('100%')
+
+                TextInput({ text: this.password, placeholder: '••••••••' })
+                  .type(this.showPassword ? InputType.Normal : InputType.Password)
+                  .fontSize(14)
+                  .fontColor('#90B0C0')
+                  .caretColor('#6A9AB5')
+                  .backgroundColor('#0C1822')
+                  .border({ width: 1, color: this.accountDirty ? '#2A4A60' : '#141E2A' })
+                  .borderRadius(8)
+                  .height(44)
+                  .onChange((v) => {
+                    this.password = v;
+                    this.accountDirty = true;
+                  })
+              }
+
+              Row({ space: 10 }) {
+                this.ActionBtn('清除账号', '#C0313A', () => { void this.clearAccount(); })
+                this.ActionBtn('保存账号', this.accountDirty ? '#6A9AB5' : '#3A5060', () => { void this.saveAccount(); })
+              }
+            }
+            .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+            .backgroundColor('#0C1420')
+            .borderRadius(10)
+            .border({ width: 1, color: '#15202C' })
+            .width('100%')
+
+            Text('进入 DMM 登录页面时将自动填充账号与密码')
+              .fontSize(11)
+              .fontColor('#2A3A45')
+              .padding({ left: 4, top: 4 })
+          }
+
+          SettingsSection({
+            sectionId: 'interface', title: '界面',
+            summary: '侧栏、缩放与图标'
+          }) {
+            Column({ space: 8 }) {
+              this.ToggleRow(
+                '屏蔽网页快捷键',
+                '拦截 F5、Ctrl+R、鼠标前进和后退侧键等，防止误刷新、跳转或缩放。仍可用游戏工具栏刷新。',
+                this.blockWebShortcuts,
+                (v: boolean) => {
+                  this.blockWebShortcuts = v;
+                  void kvSet(BLOCK_WEB_SHORTCUTS, v).catch(() => {
+                    promptAction.showToast({ message: '快捷键设置仅本次生效，未能保存' });
+                  });
+                }
+              )
+
+              this.ToggleRow(
+                '舰队状态侧边栏',
+                '横屏时在游戏右侧显示舰队 HP / 损管 / 补给状态',
+                this.showSidebar,
+                (v: boolean) => {
+                  this.showSidebar = v;            // 写入 AppStorage，WebHost 立即响应
+                  void kvSet(APP_STORAGE_SHOW_SIDEBAR, v); // 持久化
+                }
+              )
+
+              this.ToggleRow(
+                '是否显示舰娘头像',
+                '开启后优先显示可用头像，头像缺失或关闭时显示舰名',
+                this.sidebarShowAvatar,
+                (v: boolean) => { this.onSidebarShowAvatarToggle(v); }
+              )
+
+              this.ToggleRow(
+                '战斗预测自动浮窗',
+                '窄屏横屏出现战斗预测时自动打开浮动面板',
+                this.autoBattlePreviewFloatOverlay,
+                (v: boolean) => { this.onAutoBattlePreviewFloatOverlayToggle(v); }
+              )
+
+              this.CompactGameSizeRow()
+
+              this.ExpandedGameSizeRow()
+
+              this.TriFoldGameSizeRow()
+
+              this.ToggleRow(
+                '装备改修度图标',
+                '在主面板装备图标右上角显示改修度（★1–★10）',
+                this.panelShowKaisyuu,
+                (v: boolean) => { this.onPanelShowKaisyuuToggle(v); }
+              )
+
+              this.ToggleRow(
+                '航空机熟练度图标',
+                '在主面板航空装备图标左下角显示熟练度',
+                this.panelShowProficiency,
+                (v: boolean) => { this.onPanelShowProficiencyToggle(v); }
+              )
+            }
+            .width('100%')
+          }
+
+          SettingsSection({
+            sectionId: 'battle', title: '战斗提醒',
+            summary: '夜战、结算与大破'
+          }) {
+            Column({ space: 8 }) {
+              this.ToggleRow(
+                '夜战选择提醒',
+                '夜战选择出现时震动 / 铃声提醒',
+                this.yasenAlertEnabled,
+                (v: boolean) => { this.onYasenToggle(v); }
+              )
+
+              this.ToggleRow(
+                '战斗结算提醒',
+                '战斗结算时显示结果并震动 / 铃声提醒',
+                this.battleResultAlertEnabled,
+                (v: boolean) => { this.onBattleResultToggle(v); }
+              )
+
+              this.ToggleRow(
+                '大破进击警告',
+                '进击/撤退选择出现时，若存在无损管大破舰则弹窗提示',
+                this.advanceGuardEnabled,
+                (v: boolean) => { this.onAdvanceGuardToggle(v); }
+              )
+            }
+            .width('100%')
+          }
+
+          SettingsSection({
+            sectionId: 'daily', title: '日常提醒',
+            summary: '远征、入渠与计时'
+          }) {
+            Text('后台提醒暂由系统日历接管。请授权并保持系统日历通知开启；声音与振动由日历设置控制。')
+              .fontSize(12).fontColor('#A8B9CC').padding({ left: 16, right: 16 })
+            Row({ space: 12 }) {
+              Text(this.calendarReminderStatus).fontSize(12).fontColor('#A8B9CC').layoutWeight(1)
+              Button(this.calendarReminderBusy ? '登记中' : '授权日历并登记')
+                .fontSize(12).enabled(!this.calendarReminderBusy)
+                .onClick(() => { void this.authorizeCalendarReminders(); })
+            }.width('100%').padding({ left: 16, right: 16, bottom: 8 })
+
+            Column({ space: 8 }) {
+              this.ToggleRow(
+                '重要提醒（闹铃）',
+                '以系统日历“重要事项”登记，支持闹铃级响铃；关闭则为普通日历通知',
+                this.calendarImportant,
+                (v: boolean) => { this.onCalendarImportantToggle(v); }
+              )
+              this.CalendarDurationRow()
+              this.ToggleRow('明石维修 / 野埼给粮计时', '作为旗舰且满足条件时自动计时；到点日历提醒和一次 Toast',
+                this.harborTimerEnabled, (v: boolean) => {
+                  void getHarborReminderService().setEnabled(v).catch((error: Error) => { console.warn('[Setting] harbor timer:', String(error)); });
+                })
+              this.HarborReminderMinutesRow('repair')
+              this.HarborReminderMinutesRow('supply')
+              if (this.harborMinutesError) {
+                Text(this.harborMinutesError).fontSize(12).fontColor('#FF9F43')
+              }
+              this.ToggleRow(
+                '远征后台提醒',
+                '归来前 1 分钟由系统日历提醒，关闭应用后仍可通知',
+                this.expeditionReminderEnabled,
+                (v: boolean) => { this.onExpeditionReminderToggle(v); }
+              )
+              Row({ space: 12 }) {
+                Text(this.expeditionReminderStatus)
                   .fontSize(12)
-                  .fontColor('#3A5A6A')
-                  .padding({ right: 4, bottom: 4 })
-                  .onClick(() => { this.showPassword = !this.showPassword; })
+                  .fontColor('#A8B9CC')
+                  .layoutWeight(1)
+                Button(this.expeditionReminderBusy ? '检查中' : '检查并重试')
+                  .fontSize(12)
+                  .enabled(this.expeditionReminderEnabled && !this.expeditionReminderBusy)
+                  .onClick(() => { void this.retryExpeditionReminders(); })
               }
               .width('100%')
-
-              TextInput({ text: this.password, placeholder: '••••••••' })
-                .type(this.showPassword ? InputType.Normal : InputType.Password)
-                .fontSize(14)
-                .fontColor('#90B0C0')
-                .caretColor('#6A9AB5')
-                .backgroundColor('#0C1822')
-                .border({ width: 1, color: this.accountDirty ? '#2A4A60' : '#141E2A' })
-                .borderRadius(8)
-                .height(44)
-                .onChange((v) => {
-                  this.password = v;
-                  this.accountDirty = true;
-                })
+              .padding({ left: 16, right: 16, bottom: 8 })
+              this.ToggleRow(
+                '入渠完成提醒',
+                '维修渠修理完成时震动 / 铃声提醒',
+                this.repairAlertEnabled,
+                (v: boolean) => { this.onRepairAlertToggle(v); }
+              )
             }
+            .width('100%')
+          }
 
-            Row({ space: 10 }) {
-              this.ActionBtn('清除账号', '#C0313A', () => { void this.clearAccount(); })
-              this.ActionBtn('保存账号', this.accountDirty ? '#6A9AB5' : '#3A5060', () => { void this.saveAccount(); })
+          SettingsSection({
+            sectionId: 'schedule', title: '时间点提醒',
+            summary: '演习、战果与 EO'
+          }) {
+            Column({ space: 8 }) {
+              this.ToggleRow('演习刷新提醒', '仅登记今日；北京时间 01:45、13:45 通知，次日运行应用续登',
+                this.practiceRefreshEnabled,
+                (v: boolean) => { void this.onRefreshReminderToggle('practice', v); })
+              this.ToggleRow('月度战果结算提醒', '提前 30 分钟；北京时间每月最后一天 20:30 通知',
+                this.senkaRefreshEnabled,
+                (v: boolean) => { void this.onRefreshReminderToggle('senka', v); })
+              this.ToggleRow('月底 EO 勋章提醒', '提前 3 小时；北京时间每月最后一天 20:00 通知',
+                this.eoRefreshEnabled,
+                (v: boolean) => { void this.onRefreshReminderToggle('eo', v); })
             }
-          }
-          .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-          .backgroundColor('#0C1420')
-          .borderRadius(10)
-          .border({ width: 1, color: '#15202C' })
-          .width('100%')
-
-          Text('进入 DMM 登录页面时将自动填充账号与密码')
-            .fontSize(11)
-            .fontColor('#2A3A45')
-            .padding({ left: 4, top: 4 })
-
-          // ── SECTION: 界面 ────────────────────────────────────
-          this.SectionHeader('界面')
-
-          Column({ space: 8 }) {
-            this.ToggleRow(
-              '屏蔽网页快捷键',
-              '拦截 F5、Ctrl+R、鼠标前进和后退侧键等，防止误刷新、跳转或缩放。仍可用游戏工具栏刷新。',
-              this.blockWebShortcuts,
-              (v: boolean) => {
-                this.blockWebShortcuts = v;
-                void kvSet(BLOCK_WEB_SHORTCUTS, v).catch(() => {
-                  promptAction.showToast({ message: '快捷键设置仅本次生效，未能保存' });
-                });
-              }
-            )
-
-            this.ToggleRow(
-              '舰队状态侧边栏',
-              '横屏时在游戏右侧显示舰队 HP / 损管 / 补给状态',
-              this.showSidebar,
-              (v: boolean) => {
-                this.showSidebar = v;            // 写入 AppStorage，WebHost 立即响应
-                void kvSet(APP_STORAGE_SHOW_SIDEBAR, v); // 持久化
-              }
-            )
-
-            this.ToggleRow(
-              '是否显示舰娘头像',
-              '开启时显示舰娘头像，关闭时回退显示舰娘名称',
-              this.sidebarShowAvatar,
-              (v: boolean) => { this.onSidebarShowAvatarToggle(v); }
-            )
-
-            this.ToggleRow(
-              '战斗预测自动浮窗',
-              '窄屏横屏出现战斗预测时自动打开浮动面板',
-              this.autoBattlePreviewFloatOverlay,
-              (v: boolean) => { this.onAutoBattlePreviewFloatOverlayToggle(v); }
-            )
-
-            this.CompactGameSizeRow()
-
-            this.ExpandedGameSizeRow()
-
-            this.TriFoldGameSizeRow()
-
-            this.ToggleRow(
-              '装备改修度图标',
-              '在主面板装备图标右上角显示改修度（★1–★10）',
-              this.panelShowKaisyuu,
-              (v: boolean) => { this.onPanelShowKaisyuuToggle(v); }
-            )
-
-            this.ToggleRow(
-              '航空机熟练度图标',
-              '在主面板航空装备图标左下角显示熟练度',
-              this.panelShowProficiency,
-              (v: boolean) => { this.onPanelShowProficiencyToggle(v); }
-            )
-          }
-          .width('100%')
-
-          // ── SECTION: 战斗提醒 ─────────────────────────────────
-          this.SectionHeader('战斗提醒')
-
-          Column({ space: 8 }) {
-            this.ToggleRow(
-              '夜战选择提醒',
-              '夜战选择出现时震动 / 铃声提醒',
-              this.yasenAlertEnabled,
-              (v: boolean) => { this.onYasenToggle(v); }
-            )
-
-            this.ToggleRow(
-              '战斗结算提醒',
-              '战斗结算时显示结果并震动 / 铃声提醒',
-              this.battleResultAlertEnabled,
-              (v: boolean) => { this.onBattleResultToggle(v); }
-            )
-
-            this.ToggleRow(
-              '大破进击警告',
-              '进击/撤退选择出现时，若存在无损管大破舰则弹窗提示',
-              this.advanceGuardEnabled,
-              (v: boolean) => { this.onAdvanceGuardToggle(v); }
-            )
-          }
-          .width('100%')
-
-          // ── SECTION: 日常提醒 ─────────────────────────────────
-          this.SectionHeader('日常提醒')
-
-          Text('后台提醒暂由系统日历接管。请授权并保持系统日历通知开启；声音与振动由日历设置控制。')
-            .fontSize(12).fontColor('#A8B9CC').padding({ left: 16, right: 16 })
-          Row({ space: 12 }) {
-            Text(this.calendarReminderStatus).fontSize(12).fontColor('#A8B9CC').layoutWeight(1)
-            Button(this.calendarReminderBusy ? '登记中' : '授权日历并登记')
-              .fontSize(12).enabled(!this.calendarReminderBusy)
-              .onClick(() => { void this.authorizeCalendarReminders(); })
-          }.width('100%').padding({ left: 16, right: 16, bottom: 8 })
-
-          Column({ space: 8 }) {
-            this.ToggleRow(
-              '重要提醒（闹铃）',
-              '以系统日历“重要事项”登记，支持闹铃级响铃；关闭则为普通日历通知',
-              this.calendarImportant,
-              (v: boolean) => { this.onCalendarImportantToggle(v); }
-            )
-            this.CalendarDurationRow()
-            this.ToggleRow('明石维修 / 野埼给粮计时', '作为旗舰且满足条件时自动计时；到点日历提醒和一次 Toast',
-              this.harborTimerEnabled, (v: boolean) => {
-                void getHarborReminderService().setEnabled(v).catch((error: Error) => { console.warn('[Setting] harbor timer:', String(error)); });
-              })
-            this.HarborReminderMinutesRow('repair')
-            this.HarborReminderMinutesRow('supply')
-            if (this.harborMinutesError) {
-              Text(this.harborMinutesError).fontSize(12).fontColor('#FF9F43')
-            }
-            this.ToggleRow(
-              '远征后台提醒',
-              '归来前 1 分钟由系统日历提醒，关闭应用后仍可通知',
-              this.expeditionReminderEnabled,
-              (v: boolean) => { this.onExpeditionReminderToggle(v); }
-            )
+            .width('100%')
+            .enabled(!this.refreshReminderBusy)
+            Text('由系统日历提醒，不弹出应用 Toast。演习使用每日重复日程；月度提醒预登记未来 11 个月，打开应用时自动续期。')
+              .fontSize(12)
+              .fontColor('#A8B9CC')
+              .padding({ left: 16, right: 16 })
             Row({ space: 12 }) {
-              Text(this.expeditionReminderStatus)
+              Text(this.refreshReminderStatus).fontSize(12).fontColor('#A8B9CC').layoutWeight(1)
+              Button(this.refreshReminderBusy ? '检查中' : '检查并重试')
                 .fontSize(12)
-                .fontColor('#A8B9CC')
-                .layoutWeight(1)
-              Button(this.expeditionReminderBusy ? '检查中' : '检查并重试')
-                .fontSize(12)
-                .enabled(this.expeditionReminderEnabled && !this.expeditionReminderBusy)
-                .onClick(() => { void this.retryExpeditionReminders(); })
+                .enabled(!this.refreshReminderBusy &&
+                  (this.practiceRefreshEnabled || this.senkaRefreshEnabled || this.eoRefreshEnabled))
+                .onClick(() => { void this.retryRefreshReminders(); })
             }
             .width('100%')
             .padding({ left: 16, right: 16, bottom: 8 })
-            this.ToggleRow(
-              '入渠完成提醒',
-              '维修渠修理完成时震动 / 铃声提醒',
-              this.repairAlertEnabled,
-              (v: boolean) => { this.onRepairAlertToggle(v); }
-            )
           }
-          .width('100%')
 
-          this.SectionHeader('时间点提醒')
-          Column({ space: 8 }) {
-            this.ToggleRow('演习刷新提醒', '仅登记今日；北京时间 01:45、13:45 通知，次日运行应用续登',
-              this.practiceRefreshEnabled,
-              (v: boolean) => { void this.onRefreshReminderToggle('practice', v); })
-            this.ToggleRow('月度战果结算提醒', '提前 30 分钟；北京时间每月最后一天 20:30 通知',
-              this.senkaRefreshEnabled,
-              (v: boolean) => { void this.onRefreshReminderToggle('senka', v); })
-            this.ToggleRow('月底 EO 勋章提醒', '提前 3 小时；北京时间每月最后一天 20:00 通知',
-              this.eoRefreshEnabled,
-              (v: boolean) => { void this.onRefreshReminderToggle('eo', v); })
-          }
-          .width('100%')
-          .enabled(!this.refreshReminderBusy)
-          Text('由系统日历提醒，不弹出应用 Toast。演习使用每日重复日程；月度提醒预登记未来 11 个月，打开应用时自动续期。')
-            .fontSize(12)
-            .fontColor('#A8B9CC')
-            .padding({ left: 16, right: 16 })
-          Row({ space: 12 }) {
-            Text(this.refreshReminderStatus).fontSize(12).fontColor('#A8B9CC').layoutWeight(1)
-            Button(this.refreshReminderBusy ? '检查中' : '检查并重试')
-              .fontSize(12)
-              .enabled(!this.refreshReminderBusy &&
-                (this.practiceRefreshEnabled || this.senkaRefreshEnabled || this.eoRefreshEnabled))
-              .onClick(() => { void this.retryRefreshReminders(); })
-          }
-          .width('100%')
-          .padding({ left: 16, right: 16, bottom: 8 })
+          SettingsSection({
+            sectionId: 'toast', title: 'Toast 提示',
+            summary: this.toastEnabled ? '已开启' : '已关闭'
+          }) {
+            Column({ space: 8 }) {
+              this.ToggleRow(
+                'Toast 总开关',
+                '关闭后所有 Toast 弹出提示（战斗 / 远征 / 工厂等）均不显示',
+                this.toastEnabled,
+                (v: boolean) => { this.onToastToggle(v); }
+              )
 
-          // ── SECTION: Toast 提示 ───────────────────────────────
-          this.SectionHeader('Toast 提示')
+              this.ToggleRow(
+                '开发结果提示',
+                '装备开发后 Toast 显示开发出的装备名称',
+                this.devResultToastEnabled,
+                (v: boolean) => { this.onDevResultToastToggle(v); }
+              )
 
-          Column({ space: 8 }) {
-            this.ToggleRow(
-              'Toast 总开关',
-              '关闭后所有 Toast 弹出提示（战斗 / 远征 / 工厂等）均不显示',
-              this.toastEnabled,
-              (v: boolean) => { this.onToastToggle(v); }
-            )
+              this.ToggleRow(
+                '建造结果提示',
+                '建造开始与完成领取时 Toast 显示舰娘名称',
+                this.buildResultToastEnabled,
+                (v: boolean) => { this.onBuildResultToastToggle(v); }
+              )
 
-            this.ToggleRow(
-              '开发结果提示',
-              '装备开发后 Toast 显示开发出的装备名称',
-              this.devResultToastEnabled,
-              (v: boolean) => { this.onDevResultToastToggle(v); }
-            )
+              this.ToggleRow(
+                '改修结果提示',
+                '改修工厂改修后 Toast 显示成功 / 失败与 ★ 等级',
+                this.remodelResultToastEnabled,
+                (v: boolean) => { this.onRemodelResultToastToggle(v); }
+              )
 
-            this.ToggleRow(
-              '建造结果提示',
-              '建造开始与完成领取时 Toast 显示舰娘名称',
-              this.buildResultToastEnabled,
-              (v: boolean) => { this.onBuildResultToastToggle(v); }
-            )
-
-            this.ToggleRow(
-              '改修结果提示',
-              '改修工厂改修后 Toast 显示成功 / 失败与 ★ 等级',
-              this.remodelResultToastEnabled,
-              (v: boolean) => { this.onRemodelResultToastToggle(v); }
-            )
-
-            this.ToggleRow(
-              '近代化改修提示',
-              '近代化改修后 Toast 显示各属性的本次上升值与剩余可增加值',
-              this.powerupResultToastEnabled,
-              (v: boolean) => { this.onPowerupResultToastToggle(v); }
-            )
-          }
-          .width('100%')
-
-          // ── SECTION: 提醒方式 ─────────────────────────────────
-          this.SectionHeader('提醒方式')
-
-          Row({ space: 8 }) {
-            this.ModeBtn('仅震动', 'vibrate')
-            this.ModeBtn('仅铃声', 'ring')
-            this.ModeBtn('震动+铃声', 'both')
-          }
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-          .backgroundColor('#0C1420')
-          .borderRadius(10)
-          .border({ width: 1, color: '#15202C' })
-
-          // ── SECTION: 立绘魔改 ─────────────────────────────────
-          this.SectionHeader('立绘魔改')
-          Column({ space: 8 }) {
-            this.ToggleRow(
-              '开启立绘魔改',
-              '优先使用本地自定义立绘；图片或开关变更后请刷新游戏',
-              this.shipModsEnabled,
-              (enabled: boolean) => { void this.onShipModsToggle(enabled); }
-            )
-            Button('添加与管理魔改图片')
-              .onClick(() => { void router.pushUrl({ url: 'app/pages/ShipMods' }); })
-          }.width('100%').enabled(!this.shipModsSaving)
-
-          // ── SECTION: 资源缓存 ─────────────────────────────────
-          this.SectionHeader('资源缓存')
-
-          Column({ space: 8 }) {
-            this.ToggleRow(
-              '资源本地缓存',
-              '缓存游戏图片资源；命中时从本地返回，失败时自动回源',
-              this.resourceCacheEnabled,
-              (v: boolean) => { this.onResourceCacheToggle(v); }
-            )
-
-            this.ToggleRow(
-              '音频资源缓存',
-              '实验功能：缓存 BGM / 音效；命中 Range 请求时返回本地分段数据',
-              this.resourceCacheAudioEnabled,
-              (v: boolean) => { this.onResourceCacheAudioToggle(v); }
-            )
-
-            Column({ space: 6 }) {
-              this.StatLine('缓存文件', `${this.resourceCacheFileCount}`)
-              this.StatLine('占用空间', this.resourceCacheSizeText)
-              this.StatLine('本次会话', this.resourceCacheSessionText)
-              this.StatLine('后台下载', this.resourceCachePendingText)
-              Row() {
-                Blank()
-                this.ActionBtn(
-                  this.resourceCacheStatsRefreshing ? '统计中' : '刷新统计',
-                  this.resourceCacheStatsRefreshing ? '#3A5060' : '#6A9AB5',
-                  () => { void this.refreshResourceCacheStats(); }
-                )
-              }
-              .width('100%')
-              .height(42)
+              this.ToggleRow(
+                '近代化改修提示',
+                '近代化改修后 Toast 显示各属性的本次上升值与剩余可增加值',
+                this.powerupResultToastEnabled,
+                (v: boolean) => { this.onPowerupResultToastToggle(v); }
+              )
             }
             .width('100%')
-            .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          }
+
+          SettingsSection({
+            sectionId: 'alert-mode', title: '提醒方式',
+            summary: this.alertMode === 'both' ? '震动和铃声' : (this.alertMode === 'ring' ? '仅铃声' : '仅震动')
+          }) {
+            Row({ space: 8 }) {
+              this.ModeBtn('仅震动', 'vibrate')
+              this.ModeBtn('仅铃声', 'ring')
+              this.ModeBtn('震动+铃声', 'both')
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 14, bottom: 14 })
             .backgroundColor('#0C1420')
             .borderRadius(10)
             .border({ width: 1, color: '#15202C' })
           }
-          .width('100%')
 
-          Text('图片资源默认支持；音频缓存需同时开启资源本地缓存和音频资源缓存')
-            .fontSize(11)
-            .fontColor('#2A3A45')
-            .padding({ left: 4, top: 4 })
-
-          // ── SECTION: WebView 注入 ─────────────────────────────
-          this.SectionHeader('WebView 注入')
-
-          Column({ space: 8 }) {
-            this.ToggleRow(
-              'FPS 显示',
-              '在游戏画面左上角叠加实时帧率计数器',
-              this.injectFpsEnabled,
-              (v: boolean) => { this.onInjectFpsToggle(v); }
-            )
-
-            this.ToggleRow(
-              '触摸事件补丁',
-              '修正部分设备上触摸坐标偏移问题',
-              this.injectTouchPatch,
-              (v: boolean) => { this.onInjectTouchPatchToggle(v); }
-            )
-
-            this.ToggleRow(
-              '触摸悬停支持',
-              '触摸并滑动时模拟鼠标悬停，用于展开装备分类和改修入口',
-              this.injectTouchHover,
-              (v: boolean) => { this.onInjectTouchHoverToggle(v); }
-            )
-
-            this.ToggleRow(
-              '双指滚轮支持',
-              '双指上下划动时模拟鼠标滚轮，用于游戏内换页',
-              this.injectTouchWheel,
-              (v: boolean) => { this.onInjectTouchWheelToggle(v); }
-            )
-
-            this.PercentSliderRow(
-              '双指滚轮灵敏度',
-              '调整双指划动转换为鼠标滚轮的幅度',
-              this.touchWheelSensitivityPercent,
-              (v: number) => { this.onTouchWheelSensitivityChange(v); }
-            )
-
-            this.ToggleRow(
-              'Ticker RAF 优化',
-              '将 Pixi Ticker 驱动切换为 requestAnimationFrame，降低后台 CPU 占用',
-              this.injectTickerRaf,
-              (v: boolean) => { this.onInjectTickerRafToggle(v); }
-            )
-
-            this.ToggleRow(
-              'Pixi 渲染补丁',
-              '应用 Pixi.js 渲染兼容性补丁（仅在画面异常时启用）',
-              this.injectPixiPatch,
-              (v: boolean) => { this.onInjectPixiPatchToggle(v); }
-            )
+          SettingsSection({
+            sectionId: 'ship-mods', title: '立绘魔改',
+            summary: this.shipModsEnabled ? '已开启' : '已关闭'
+          }) {
+            Column({ space: 8 }) {
+              this.ToggleRow(
+                '开启立绘魔改',
+                '优先使用本地自定义立绘；图片或开关变更后请刷新游戏',
+                this.shipModsEnabled,
+                (enabled: boolean) => { void this.onShipModsToggle(enabled); }
+              )
+              Button('添加与管理魔改图片')
+                .onClick(() => { void router.pushUrl({ url: 'app/pages/ShipMods' }); })
+            }.width('100%').enabled(!this.shipModsSaving)
           }
-          .width('100%')
 
-          Text('注入功能更改在下次进入游戏页面时生效')
-            .fontSize(11)
-            .fontColor('#2A3A45')
-            .padding({ left: 4, top: 4 })
+          SettingsSection({
+            sectionId: 'cache', title: '资源缓存',
+            summary: this.resourceCacheStatsRefreshing ? '统计中…' : this.resourceCacheSizeText
+          }) {
+            Column({ space: 8 }) {
+              this.ToggleRow(
+                '资源本地缓存',
+                '缓存游戏图片资源；命中时从本地返回，失败时自动回源',
+                this.resourceCacheEnabled,
+                (v: boolean) => { this.onResourceCacheToggle(v); }
+              )
 
-          // ── SECTION: 数据清理 ─────────────────────────────────
-          this.SectionHeader('数据清理')
+              this.ToggleRow(
+                '音频资源缓存',
+                '实验功能：缓存 BGM / 音效；命中 Range 请求时返回本地分段数据',
+                this.resourceCacheAudioEnabled,
+                (v: boolean) => { this.onResourceCacheAudioToggle(v); }
+              )
 
-          Column({ space: 8 }) {
-            this.DangerActionRow(
-              '清除 Cookies',
-              '注销所有网站会话，下次需重新登录',
-              '立即清除',
-              () => { this.doClearCookies(); }
-            )
+              Column({ space: 6 }) {
+                this.StatLine('缓存文件', `${this.resourceCacheFileCount}`)
+                this.StatLine('占用空间', this.resourceCacheSizeText)
+                this.StatLine('本次会话', this.resourceCacheSessionText)
+                this.StatLine('后台下载', this.resourceCachePendingText)
+                Row() {
+                  Blank()
+                  this.ActionBtn(
+                    this.resourceCacheStatsRefreshing ? '统计中' : '刷新统计',
+                    this.resourceCacheStatsRefreshing ? '#3A5060' : '#6A9AB5',
+                    () => { void this.refreshResourceCacheStats(); }
+                  )
+                }
+                .width('100%')
+                .height(42)
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+              .backgroundColor('#0C1420')
+              .borderRadius(10)
+              .border({ width: 1, color: '#15202C' })
+            }
+            .width('100%')
 
-            this.DangerActionRow(
-              '清除缓存',
-              '清理页面缓存文件，下次进入游戏时执行',
-              '标记清除',
-              () => { void this.doClearCache(); }
-            )
-
-            this.DangerActionRow(
-              '清除资源缓存',
-              '清理游戏图片和音频，不影响游戏资料更新或 Cookies',
-              '立即清除',
-              () => { void this.doClearResourceCache(); }
-            )
+            Text('图片资源默认支持；音频缓存需同时开启资源本地缓存和音频资源缓存')
+              .fontSize(11)
+              .fontColor('#2A3A45')
+              .padding({ left: 4, top: 4 })
           }
-          .width('100%')
 
-          // Bottom padding
-          Blank().height(40)
+          SettingsSection({
+            sectionId: 'webview', title: 'WebView 注入',
+            summary: '触控与渲染'
+          }) {
+            Column({ space: 8 }) {
+              this.ToggleRow(
+                'FPS 显示',
+                '在游戏画面左上角叠加实时帧率计数器',
+                this.injectFpsEnabled,
+                (v: boolean) => { this.onInjectFpsToggle(v); }
+              )
+
+              this.ToggleRow(
+                '触摸事件补丁',
+                '修正部分设备上触摸坐标偏移问题',
+                this.injectTouchPatch,
+                (v: boolean) => { this.onInjectTouchPatchToggle(v); }
+              )
+
+              this.ToggleRow(
+                '触摸悬停支持',
+                '触摸并滑动时模拟鼠标悬停，用于展开装备分类和改修入口',
+                this.injectTouchHover,
+                (v: boolean) => { this.onInjectTouchHoverToggle(v); }
+              )
+
+              this.ToggleRow(
+                '双指滚轮支持',
+                '双指上下划动时模拟鼠标滚轮，用于游戏内换页',
+                this.injectTouchWheel,
+                (v: boolean) => { this.onInjectTouchWheelToggle(v); }
+              )
+
+              this.PercentSliderRow(
+                '双指滚轮灵敏度',
+                '调整双指划动转换为鼠标滚轮的幅度',
+                this.touchWheelSensitivityPercent,
+                (v: number) => { this.onTouchWheelSensitivityChange(v); }
+              )
+
+              this.ToggleRow(
+                'Ticker RAF 优化',
+                '将 Pixi Ticker 驱动切换为 requestAnimationFrame，降低后台 CPU 占用',
+                this.injectTickerRaf,
+                (v: boolean) => { this.onInjectTickerRafToggle(v); }
+              )
+
+              this.ToggleRow(
+                'Pixi 渲染补丁',
+                '应用 Pixi.js 渲染兼容性补丁（仅在画面异常时启用）',
+                this.injectPixiPatch,
+                (v: boolean) => { this.onInjectPixiPatchToggle(v); }
+              )
+            }
+            .width('100%')
+
+            Text('注入功能更改在下次进入游戏页面时生效')
+              .fontSize(11)
+              .fontColor('#2A3A45')
+              .padding({ left: 4, top: 4 })
+          }
+
+          SettingsSection({
+            sectionId: 'cleanup', title: '数据清理',
+            summary: '会话与缓存'
+          }) {
+            Column({ space: 8 }) {
+              this.DangerActionRow(
+                '清除 Cookies',
+                '注销所有网站会话，下次需重新登录',
+                '立即清除',
+                () => { this.doClearCookies(); }
+              )
+
+              this.DangerActionRow(
+                '清除缓存',
+                '清理页面缓存文件，下次进入游戏时执行',
+                '标记清除',
+                () => { void this.doClearCache(); }
+              )
+
+              this.DangerActionRow(
+                '清除资源缓存',
+                '清理游戏图片和音频，不影响游戏资料更新或 Cookies',
+                '立即清除',
+                () => { void this.doClearResourceCache(); }
+              )
+            }
+            .width('100%')
+          }
         }
-        .padding({ left: 16, right: 16 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 40 })
         .width('100%')
         .alignItems(HorizontalAlign.Start)
       }

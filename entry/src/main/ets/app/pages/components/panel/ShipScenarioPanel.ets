@@ -1,7 +1,8 @@
 import { PanelColors } from '../../../../features/panel/panelConfig';
 import type { ScenarioAttack } from '../../../../features/calc';
 import { buildShipScenarioData } from '../../../../features/panel/shipScenario';
-import { aaciDataReady, loadAaciData } from '../../../../features/referenceData';
+import { scenarioIndex } from '../../../../features/calc/damage/scenarioIndex';
+import { aaciDataReady, loadAaciData, loadDamageScenarios } from '../../../../features/referenceData';
 import type { ShipScenarioAaci, ShipScenarioData } from '../../../../features/panel/shipScenario';
 
 const TAB_DAY = 0;
@@ -47,12 +48,21 @@ export struct ShipScenarioPanel {
   @Param uid: number = 0;
 
   @Local data: ShipScenarioData | null = null;
+  @Local missingScenarios: boolean = false;
   @Local activeTab: number = TAB_DAY;
   private visible: boolean = false;
 
   aboutToAppear(): void {
     this.visible = true;
+    this.missingScenarios = false;
     this.loadData();
+    if (!scenarioIndex) {
+      void loadDamageScenarios().then(ready => {
+        if (!this.visible) return;
+        this.missingScenarios = !ready;
+        if (ready) this.loadData();
+      });
+    }
     if (!aaciDataReady()) {
       void loadAaciData().then(ready => {
         if (ready && this.visible) this.loadData();
@@ -334,6 +344,11 @@ export struct ShipScenarioPanel {
     Column({ space: 5 }) {
       if (this.data) {
         this.HeaderRow()
+        if (this.missingScenarios) {
+          Text('战斗场景资料不可用，暂不估算对潜和夜战')
+            .fontSize(10)
+            .fontColor(PanelColors.txtMuted)
+        }
         this.TabBar()
         this.TableHeader()
 

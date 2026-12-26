@@ -18,6 +18,10 @@ import { LoSBranchTable, validateLoSBranches } from '../calc/los/branchRules';
 import { installLoSBranches } from '../calc/los/branchIndex';
 import { transportPointCount, TransportTable, validateTransportPoints } from '../calc/transport/transportRules';
 import { installTransportPoints } from '../calc/transport/transportIndex';
+import { damageScenarioCount, DamageScenarioTable, validateDamageScenarios } from '../calc/damage/scenarioRules';
+import { installDamageScenarios } from '../calc/damage/scenarioIndex';
+import { routeConfigCount, RouteConfigTable, validateRouteConfig } from '../routePrediction/configRules';
+import { installRouteConfig } from '../routePrediction/configIndex';
 export { specialAttacksReady } from '../calc/rate/specialAttackIndex';
 import { aaciParametersReady, installAaciParameters } from '../calc/aaci/aaci_types';
 import { aaciShipsReady, installAaciShips } from '../calc/aaci/shipIndex';
@@ -29,7 +33,45 @@ import { AvatarCache, AvatarUsage } from './avatarCache';
 import { hasBundledAvatars } from '../game/shipAvatar';
 import { AvatarIndexStore, EquipmentDisplayStore, EquipmentStore, ExpeditionStore, QuestStore, refreshAll,
   AaciParameterStore, AaciShipStore, ReferenceStore, OpeningAswStore, RemodelStore, RouteStore,
-  LoSBranchStore, Snapshot, SpecialAttackStore, StoreStatus, TransportStore } from './store';
+  LoSBranchStore, Snapshot, SpecialAttackStore, StoreStatus, TransportStore, DamageScenarioStore, RouteConfigStore } from './store';
+
+// A session keeps its first local selection, even if bundle metadata is temporarily unavailable.
+// A later manifest may renew the same object. Only a change of content requires a restart.
+function sameContent<T>(first: Snapshot<T> | null, second: Snapshot<T> | null): boolean {
+  return first?.manifest.object.sha256 === second?.manifest.object.sha256;
+}
+
+class SessionPin<T> {
+  private pinned: Promise<Snapshot<T> | null> | null = null;
+
+  pin(store: ReferenceStore<T>): void {
+    if (!this.pinned) this.pinned = store.snapshot();
+  }
+
+  snapshot(): Promise<Snapshot<T> | null> {
+    if (!this.pinned) {
+      try {
+        manager();
+      } catch (_) {
+        // Keep the bundled selection even if initialization succeeds later.
+      }
+      if (!this.pinned) this.pinned = Promise.resolve(null);
+    }
+    return this.pinned;
+  }
+
+  async changed(store: ReferenceStore<T>): Promise<boolean> {
+    return !sameContent(await this.snapshot(), await store.snapshot());
+  }
+}
+
+function selectedSource<T>(pinned: Snapshot<T> | null, active: Snapshot<T> | null): string {
+  return sessionSource(sameContent(pinned, active) ? active : pinned);
+}
+
+function nextSource<T>(pinned: Snapshot<T> | null, active: Snapshot<T> | null): string {
+  return sameContent(pinned, active) ? '' : sessionSource(active);
+}
 
 let store: RemodelStore | null = null;
 let questStore: QuestStore;
@@ -37,7 +79,7 @@ let equipmentStore: EquipmentStore;
 let displayStore: EquipmentDisplayStore;
 let displayFallback: Promise<EquipmentDisplayTable> | null = null;
 let aswStore: OpeningAswStore;
-let aswSession: Promise<Snapshot<OpeningAswTable> | null> | null = null;
+const aswSession = new SessionPin<OpeningAswTable>();
 let aswFallback: Promise<OpeningAswTable> | null = null;
 let aswIndex: Promise<OpeningAswIndex | null> | null = null;
 let aaciStore: AaciShipStore;
@@ -45,17 +87,19 @@ let parameterStore: AaciParameterStore;
 let specialAttackStore: SpecialAttackStore;
 let losBranchStore: LoSBranchStore;
 let transportStore: TransportStore;
+let damageScenarioStore: DamageScenarioStore;
+let routeConfigStore: RouteConfigStore;
 let expeditionStore: ExpeditionStore;
 let routeStore: RouteStore;
 let avatarStore: AvatarIndexStore;
 let avatarCache: AvatarCache;
 let avatarDigest = '';
 let routeFallback: Promise<RouteAtlas> | null = null;
-let expeditionSession: Promise<Snapshot<ExpeditionTable> | null>;
+const expeditionSession = new SessionPin<ExpeditionTable>();
 let expeditionFallback: Promise<ExpeditionTable> | null = null;
-let equipmentSession: Promise<Snapshot<EquipmentRules> | null>;
+const equipmentSession = new SessionPin<EquipmentRules>();
 let equipmentFallback: Promise<EquipmentRules> | null = null;
-let session: Promise<Snapshot<QuestTables> | null>;
+const questSession = new SessionPin<QuestTables>();
 let bundled: Promise<QuestTables> | null = null;
 const AUTO_UPDATE = 'referenceData.beta.autoUpdate';
 const listeners = new Set<() => void>();
@@ -74,6 +118,8 @@ export interface ReferenceStatus {
   specialAttacks: SessionStatus;
   losBranches: SessionStatus;
   transportPoints: SessionStatus;
+  damageScenarios: SessionStatus;
+  routeConfig: SessionStatus;
   expeditions: SessionStatus;
   routes: SessionStatus;
   avatars: SessionStatus;
@@ -112,21 +158,25 @@ function manager(): RemodelStore {
     specialAttackStore = new SpecialAttackStore(getAppContext().filesDir, info.versionCode);
     losBranchStore = new LoSBranchStore(getAppContext().filesDir, info.versionCode);
     transportStore = new TransportStore(getAppContext().filesDir, info.versionCode);
+    damageScenarioStore = new DamageScenarioStore(getAppContext().filesDir, info.versionCode);
+    routeConfigStore = new RouteConfigStore(getAppContext().filesDir, info.versionCode);
     expeditionStore = new ExpeditionStore(getAppContext().filesDir, info.versionCode);
     routeStore = new RouteStore(getAppContext().filesDir, info.versionCode);
     avatarStore = new AvatarIndexStore(getAppContext().filesDir, info.versionCode);
     avatarCache = new AvatarCache(getAppContext().filesDir, readBundledAvatar);
     void syncAvatars().catch(() => {});
     // Pin the disk snapshot before any download, even if the first quest API arrives much later.
-    session = questStore.snapshot();
-    equipmentSession = equipmentStore.snapshot();
-    if (!aswSession) aswSession = aswStore.snapshot();
+    questSession.pin(questStore);
+    equipmentSession.pin(equipmentStore);
+    aswSession.pin(aswStore);
     aaciShips.pin(aaciStore);
     aaciParameters.pin(parameterStore);
     specialAttacks.pin(specialAttackStore);
     losBranches.pin(losBranchStore);
     transportPoints.pin(transportStore);
-    expeditionSession = expeditionStore.snapshot();
+    damageScenarios.pin(damageScenarioStore);
+    routeConfig.pin(routeConfigStore);
+    expeditionSession.pin(expeditionStore);
   }
   return store;
 }
@@ -164,7 +214,8 @@ async function refreshSources(data: RemodelStore, force: boolean): Promise<void>
   if (!automatic && !force) return;
   try {
     await refreshAll([data, questStore, equipmentStore, displayStore, aswStore, aaciStore, parameterStore,
-      specialAttackStore, losBranchStore, transportStore, expeditionStore, routeStore, avatarStore], force);
+      specialAttackStore, losBranchStore, transportStore, damageScenarioStore, routeConfigStore,
+      expeditionStore, routeStore, avatarStore], force);
   } finally {
     // A failure in a different group must not hide a successfully activated index.
     await syncAvatars();
@@ -239,8 +290,7 @@ export function bundledQuests(): Promise<QuestTables> {
 }
 
 export async function loadQuestTables(): Promise<QuestTables> {
-  manager();
-  const pinned = await session;
+  const pinned = await questSession.snapshot();
   return pinned?.data ?? await bundledQuests();
 }
 
@@ -251,13 +301,14 @@ function sessionSource<T>(snapshot: Snapshot<T> | null): string {
 }
 
 async function questStatus(): Promise<QuestStatus> {
-  const tables = await loadQuestTables();
-  const pinned = await session;
+  const tables = await loadQuestTables().catch(() => null);
+  const pinned = await questSession.snapshot();
   const active = await questStore.snapshot();
   return {
-    source: sessionSource(pinned), count: tables.goals.quests.length, version: tables.goals.version,
-    formations: tables.formations.length, revision: active?.manifest.revision ?? 0,
-    next: active?.manifest.revision === pinned?.manifest.revision ? '' : sessionSource(active),
+    source: tables ? selectedSource(pinned, active) : '不可用', count: tables?.goals.quests.length ?? 0,
+    version: tables?.goals.version ?? '',
+    formations: tables?.formations.length ?? 0, revision: active?.manifest.revision ?? 0,
+    next: nextSource(pinned, active),
     meta: await questStore.status(),
   };
 }
@@ -277,7 +328,7 @@ export function bundledEquipment(): Promise<EquipmentRules> {
 
 // Pin before downloading. The panel always sees one complete, validated index for this process.
 async function equipmentRules(): Promise<EquipmentRules> {
-  const pinned = await equipmentSession;
+  const pinned = await equipmentSession.snapshot();
   const rules = pinned?.data ?? await bundledEquipment();
   installEquipmentClassification(pinned?.manifest.object.sha256 ?? 'bundled', rules);
   return rules;
@@ -292,13 +343,14 @@ export async function loadEquipmentClassification(): Promise<void> {
 }
 
 async function equipmentStatus(): Promise<SessionStatus> {
-  const rules = await equipmentRules();
-  const pinned = await equipmentSession;
+  const rules = await equipmentRules().catch(() => null);
+  const pinned = await equipmentSession.snapshot();
   const active = await equipmentStore.snapshot();
   return {
-    source: sessionSource(pinned), count: Object.keys(rules.equipmentGroups).length, version: String(rules.version),
+    source: rules ? selectedSource(pinned, active) : '不可用', count: rules ? Object.keys(rules.equipmentGroups).length : 0,
+    version: rules ? String(rules.version) : '',
     revision: active?.manifest.revision ?? 0,
-    next: active?.manifest.revision === pinned?.manifest.revision ? '' : sessionSource(active),
+    next: nextSource(pinned, active),
     meta: await equipmentStore.status(),
   };
 }
@@ -366,13 +418,7 @@ function bundledAsw(): Promise<OpeningAswTable> {
 }
 
 async function buildAswIndex(): Promise<OpeningAswIndex> {
-  try {
-    manager();
-  } catch (_) {
-    // Keep the bundled decision for this session even if the manager becomes available later.
-    if (!aswSession) aswSession = Promise.resolve(null);
-  }
-  const pinned = await aswSession;
+  const pinned = await aswSession.snapshot();
   return new OpeningAswIndex(pinned?.data ?? await bundledAsw());
 }
 
@@ -386,30 +432,25 @@ export function loadOpeningAsw(): Promise<OpeningAswIndex | null> {
 }
 
 async function openingAswStatus(): Promise<SessionStatus> {
-  const pinned = await aswSession;
+  const pinned = await aswSession.snapshot();
   const active = await aswStore.snapshot();
   const table = pinned?.data ?? await bundledAsw().catch(() => null);
   return {
-    source: table ? sessionSource(pinned) : '不可用', count: table ? openingAswShipCount(table) : 0,
+    source: table ? selectedSource(pinned, active) : '不可用', count: table ? openingAswShipCount(table) : 0,
     version: table ? String(table.version) : '', revision: active?.manifest.revision ?? 0,
-    next: active?.manifest.object.sha256 === pinned?.manifest.object.sha256 ? '' : sessionSource(active),
+    next: nextSource(pinned, active),
     meta: await aswStore.status(),
   };
 }
 
 // Synchronous detectors pin each source at startup. Reading the bundle and retrying a
 // local failure never depends on the network or on another detector.
-class StartupTable<T extends { version: number }> {
-  private pinned: Promise<Snapshot<T> | null> | null = null;
+class StartupTable<T extends { version: number }> extends SessionPin<T> {
   private fallback: Promise<T> | null = null;
   private ready: Promise<boolean> | null = null;
 
   constructor(private file: string, private validate: (data: T) => T,
-    private install: (data: T) => void, private count: (data: T) => number) {}
-
-  pin(store: ReferenceStore<T>): void {
-    if (!this.pinned) this.pinned = store.snapshot();
-  }
+    private install: (data: T) => void, private count: (data: T) => number) { super(); }
 
   private async readBundled(): Promise<T> {
     try {
@@ -429,12 +470,7 @@ class StartupTable<T extends { version: number }> {
   }
 
   private async prepare(): Promise<boolean> {
-    try {
-      manager();
-    } catch (_) {
-      if (!this.pinned) this.pinned = Promise.resolve(null);
-    }
-    const local = await this.pinned;
+    const local = await this.snapshot();
     this.install(local?.data ?? await this.bundled());
     return true;
   }
@@ -449,13 +485,13 @@ class StartupTable<T extends { version: number }> {
   }
 
   async status(store: ReferenceStore<T>): Promise<SessionStatus> {
-    const pinned = await this.pinned;
+    const pinned = await this.snapshot();
     const active = await store.snapshot();
     const table = pinned?.data ?? await this.bundled().catch(() => null);
     return {
-      source: table ? sessionSource(pinned) : '不可用', count: table ? this.count(table) : 0,
+      source: table ? selectedSource(pinned, active) : '不可用', count: table ? this.count(table) : 0,
       version: table ? String(table.version) : '', revision: active?.manifest.revision ?? 0,
-      next: active?.manifest.object.sha256 === pinned?.manifest.object.sha256 ? '' : sessionSource(active),
+      next: nextSource(pinned, active),
       meta: await store.status(),
     };
   }
@@ -486,6 +522,20 @@ export function loadTransportPoints(): Promise<boolean> {
   return transportPoints.load();
 }
 
+const damageScenarios = new StartupTable<DamageScenarioTable>('damage_scenarios.json',
+  validateDamageScenarios, installDamageScenarios, damageScenarioCount);
+
+export function loadDamageScenarios(): Promise<boolean> {
+  return damageScenarios.load();
+}
+
+const routeConfig = new StartupTable<RouteConfigTable>('route_config.json',
+  validateRouteConfig, installRouteConfig, routeConfigCount);
+
+export function loadRouteConfig(): Promise<boolean> {
+  return routeConfig.load();
+}
+
 export function loadAaciShips(): Promise<boolean> {
   return aaciShips.load();
 }
@@ -513,19 +563,19 @@ export function bundledExpeditions(): Promise<ExpeditionTable> {
 }
 
 export async function loadExpeditions(): Promise<ExpeditionTable> {
-  manager();
-  const pinned = await expeditionSession;
+  const pinned = await expeditionSession.snapshot();
   return pinned?.data ?? await bundledExpeditions();
 }
 
 async function expeditionStatus(): Promise<SessionStatus> {
-  const table = await loadExpeditions();
-  const pinned = await expeditionSession;
+  const table = await loadExpeditions().catch(() => null);
+  const pinned = await expeditionSession.snapshot();
   const active = await expeditionStore.snapshot();
   return {
-    source: sessionSource(pinned), count: table.missions.length, version: String(table.version),
+    source: table ? selectedSource(pinned, active) : '不可用', count: table?.missions.length ?? 0,
+    version: table ? String(table.version) : '',
     revision: active?.manifest.revision ?? 0,
-    next: active?.manifest.revision === pinned?.manifest.revision ? '' : sessionSource(active),
+    next: nextSource(pinned, active),
     meta: await expeditionStore.status(),
   };
 }
@@ -562,9 +612,9 @@ export async function loadRoutes(): Promise<RouteAtlas> {
 
 async function routeStatus(): Promise<SessionStatus> {
   const active = await routeStore.snapshot();
-  const atlas = active?.data ?? await bundledRoutes();
+  const atlas = active?.data ?? await bundledRoutes().catch(() => null);
   return {
-    source: sessionSource(active), count: atlas.maps.length, version: atlas.end, next: '',
+    source: atlas ? sessionSource(active) : '不可用', count: atlas?.maps.length ?? 0, version: atlas?.end ?? '', next: '',
     revision: active?.manifest.revision ?? 0, meta: await routeStore.status(),
   };
 }
@@ -591,10 +641,10 @@ export async function referenceStatus(): Promise<ReferenceStatus> {
   const data = manager();
   const automatic = await kvGetBool(AUTO_UPDATE, true);
   const local = await data.snapshot();
-  const view = await loadRemodel();
+  const view = await loadRemodel().catch(() => null);
   return {
-    automatic, revision: local?.manifest.revision ?? 0, source: view.source,
-    count: view.data.count, date: view.data.fetchedAt, expiresAt: local?.manifest.expiresAt ?? 0,
+    automatic, revision: local?.manifest.revision ?? 0, source: view?.source ?? '不可用',
+    count: view?.data.count ?? 0, date: view?.data.fetchedAt ?? '', expiresAt: local?.manifest.expiresAt ?? 0,
     meta: await data.status(), quests: await questStatus(), equipment: await equipmentStatus(),
     equipmentDisplay: await displayStatus(), expeditions: await expeditionStatus(), routes: await routeStatus(),
     openingAsw: await openingAswStatus(), aaciShips: await aaciShips.status(aaciStore),
@@ -602,6 +652,8 @@ export async function referenceStatus(): Promise<ReferenceStatus> {
     specialAttacks: await specialAttacks.status(specialAttackStore),
     losBranches: await losBranches.status(losBranchStore),
     transportPoints: await transportPoints.status(transportStore),
+    damageScenarios: await damageScenarios.status(damageScenarioStore),
+    routeConfig: await routeConfig.status(routeConfigStore),
     avatars: await avatarStatus(), avatarUsage: await avatarCache.usage().catch(() => null),
   };
 }
@@ -625,15 +677,17 @@ export function checkReferenceNow(): Promise<void> {
     const after = await data.snapshot();
     const skipped = (await data.status()).skippedRevision;
     const pending: string[] = [];
-    if ((await questStatus()).next) pending.push('任务资料');
-    if ((await equipmentStatus()).next) pending.push('装备分类');
-    if ((await openingAswStatus()).next) pending.push('先制反潜名单');
-    if ((await aaciShips.status(aaciStore)).next) pending.push('对空 CI 名单');
-    if ((await aaciParameters.status(parameterStore)).next) pending.push('对空 CI 参数');
-    if ((await specialAttacks.status(specialAttackStore)).next) pending.push('特殊攻击编成');
-    if ((await losBranches.status(losBranchStore)).next) pending.push('索敌分歧');
-    if ((await transportPoints.status(transportStore)).next) pending.push('运输量 TP');
-    if ((await expeditionStatus()).next) pending.push('远征条件');
+    if (await questSession.changed(questStore)) pending.push('任务资料');
+    if (await equipmentSession.changed(equipmentStore)) pending.push('装备分类');
+    if (await aswSession.changed(aswStore)) pending.push('先制反潜名单');
+    if (await aaciShips.changed(aaciStore)) pending.push('对空 CI 名单');
+    if (await aaciParameters.changed(parameterStore)) pending.push('对空 CI 参数');
+    if (await specialAttacks.changed(specialAttackStore)) pending.push('特殊攻击编成');
+    if (await losBranches.changed(losBranchStore)) pending.push('索敌分歧');
+    if (await transportPoints.changed(transportStore)) pending.push('运输量 TP');
+    if (await damageScenarios.changed(damageScenarioStore)) pending.push('战斗场景');
+    if (await routeConfig.changed(routeConfigStore)) pending.push('航线配置');
+    if (await expeditionSession.changed(expeditionStore)) pending.push('远征条件');
     const newRoutes = await routeStore.snapshot();
     const routeMessage = newRoutes?.manifest.object.sha256 !== oldRoutes?.manifest.object.sha256 ?
       '航线资料已更新，重新打开航线页生效。' : '';
@@ -644,7 +698,7 @@ export function checkReferenceNow(): Promise<void> {
     if (pending.length) return updated + pending.join('、') + '将在完全退出应用后重新启动时切换。';
     if (updated) return updated;
     if (skipped) return '已跳过 r' + skipped + '，没有更新的版本。';
-    if (before?.manifest.revision === after?.manifest.revision) return '已是最新版本。';
+    if (sameContent(before, after)) return '已是最新版本。';
     return '已更新至 Beta r' + after?.manifest.revision + '，重新打开改修页生效。';
   });
 }
@@ -685,6 +739,16 @@ export function rollbackReference(from: number, to: number, group: GroupName = '
       if (!to) await transportPoints.bundled();
       await transportStore.rollback(from, to);
       return '已切换运输量 TP，重新启动应用后生效。';
+    }
+    if (group === 'damageScenarios') {
+      if (!to) await damageScenarios.bundled();
+      await damageScenarioStore.rollback(from, to);
+      return '已切换战斗场景，重新启动应用后生效。';
+    }
+    if (group === 'routeConfig') {
+      if (!to) await routeConfig.bundled();
+      await routeConfigStore.rollback(from, to);
+      return '已切换航线配置，重新启动应用后生效。';
     }
     if (group === 'aaciShips') {
       if (!to) await aaciShips.bundled();
@@ -748,6 +812,14 @@ export function resumeReference(revision: number, group: GroupName = 'remodel'):
       await transportStore.resume(revision);
       return '已恢复运输量 TP，重新启动应用后生效。';
     }
+    if (group === 'damageScenarios') {
+      await damageScenarioStore.resume(revision);
+      return '已恢复战斗场景，重新启动应用后生效。';
+    }
+    if (group === 'routeConfig') {
+      await routeConfigStore.resume(revision);
+      return '已恢复航线配置，重新启动应用后生效。';
+    }
     if (group === 'aaciShips') {
       await aaciStore.resume(revision);
       return '已恢复对空 CI 名单，重新启动应用后生效。';
@@ -774,7 +846,12 @@ export function resumeReference(revision: number, group: GroupName = 'remodel'):
 }
 
 export async function loadRemodel(): Promise<RemodelView> {
-  const local = await store?.snapshot();
+  let local: Snapshot<ImprovementFile> | null = null;
+  try {
+    local = await manager().snapshot();
+  } catch (_) {
+    // A missing bundle version must not prevent offline use of the packaged data.
+  }
   if (local) {
     let source = 'Beta r' + local.manifest.revision;
     if (local.previous) source += ' · 回退';

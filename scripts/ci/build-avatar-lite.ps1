@@ -1,8 +1,13 @@
 # Local comparison only. Build both variants from the same inputs without changing the working tree.
 #Requires -Version 7.2
-param([string] $Hvigor = 'hvigorw.bat', [switch] $DeviceTests)
+param([string] $Hvigor = 'hvigorw.bat', [switch] $DeviceTests, [string] $ResourceRepo = $env:KH_RESOURCE_REPO)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+if (!$ResourceRepo) { $ResourceRepo = Join-Path $root '../KantaiHomo-Resources' }
+$gallery = (Resolve-Path -LiteralPath (Join-Path $ResourceRepo 'data/avatars')).Path
+$index = Get-Content -LiteralPath (Join-Path $gallery 'index.json') -Raw | ConvertFrom-Json
+if ($index.schema -ne 1 -or !$index.images.Count) { throw 'Missing private avatar index.' }
+$portraitHashes = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
 $runner = (Get-Command $Hvigor -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $expected = (Get-Content -LiteralPath (Join-Path $root 'AppScope/app.json5') -Raw | ConvertFrom-Json).app
 if ($expected.versionName -notmatch '^\d+\.\d+\.\d+$') { throw 'Unexpected version name.' }
@@ -17,6 +22,28 @@ $nonAvatarFiles = [Collections.Generic.Dictionary[string,string]]::new([StringCo
 $buildMode = $env:BUILD_MODE
 $mode = if ($DeviceTests) { 'debug' } else { 'release' }
 
+# Rebuild only numeric IDs in the disposable full project. The app checkout stays image-free.
+function Copy-ComparisonPortraits([string] $entry) {
+    $dest = Join-Path $entry "src/main/$avatarPath"
+    if (Test-Path -LiteralPath $dest) { throw 'Unexpected portraits in source checkout.' }
+    $null = New-Item -ItemType Directory -Path $dest
+    foreach ($image in $index.images) {
+        if ($image.sha256 -cnotmatch '^[a-f0-9]{64}$' -or !$image.ids.Count) { throw 'Invalid avatar index entry.' }
+        $file = Get-Item -LiteralPath (Join-Path $gallery "objects/$($image.sha256).png")
+        if ($file.LinkType -or $file.Length -ne $image.bytes -or $file.Length -gt 131072 -or
+            (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne $image.sha256) {
+            throw 'Invalid private avatar object.'
+        }
+        foreach ($id in $image.ids) {
+            if ([string]$id -notmatch '^[1-9][0-9]{0,5}$' -or $portraitHashes.Count -ge 4096) {
+                throw 'Invalid avatar ID or collection size.'
+            }
+            $portraitHashes.Add("$avatarPath$id.png", $image.sha256)
+            [IO.File]::Copy($file.FullName, (Join-Path $dest "$id.png"))
+        }
+    }
+}
+
 function New-AvatarProject([string] $variant) {
     $project = (New-Item -ItemType Directory -Path (Join-Path $stage $variant)).FullName
     $entry = (New-Item -ItemType Directory -Path (Join-Path $project 'entry')).FullName
@@ -28,25 +55,24 @@ function New-AvatarProject([string] $variant) {
     }
     $profile = Get-Content -Raw -LiteralPath (Join-Path $root 'entry/build-profile.json5') | ConvertFrom-Json -AsHashtable
     $fields = $profile.buildOption.arkOptions.buildProfileFields
-    if ($fields.BUNDLED_AVATARS -ne $true) { throw 'The normal module must retain bundled avatars.' }
-    $fields.BUNDLED_AVATARS = $variant -eq 'full'
+    $options = $profile.buildOption.resOptions
+    if ($fields.BUNDLED_AVATARS -isnot [bool] -or $fields.BUNDLED_AVATARS -or
+        $options.ignoreResourcePattern -cnotcontains 'avatar') { throw 'Expected the default avatar-free profile.' }
+    if ($variant -eq 'full') {
+        $fields.BUNDLED_AVATARS = $true
+        $options.ignoreResourcePattern = @($options.ignoreResourcePattern | Where-Object { $_ -cne 'avatar' })
+    }
     $profile | ConvertTo-Json -Depth 64 | Set-Content -LiteralPath (Join-Path $entry 'build-profile.json5') -Encoding utf8NoBOM
     foreach ($tree in 'entry/src','oh_modules') {
         $src = Join-Path $root $tree
         foreach ($file in Get-ChildItem -LiteralPath $src -File -Recurse -Force) {
             $relative = [IO.Path]::GetRelativePath($src, $file.FullName).Replace('\','/')
-            if ($variant -eq 'lite' -and $tree -eq 'entry/src' -and $relative.StartsWith("main/$avatarPath")) { continue }
             $to = Join-Path $project "$tree/$relative"
             $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
             [IO.File]::Copy($file.FullName, $to)
         }
     }
-    if ($DeviceTests -and $variant -eq 'lite') {
-        # The isolated test module supplies a single offline response. Never put it in the lite app.
-        $fixtures = Join-Path $entry 'src/ohosTest/resources/rawfile'
-        $null = [IO.Directory]::CreateDirectory($fixtures)
-        Copy-Item -LiteralPath (Join-Path $root "entry/src/main/${avatarPath}1.png") -Destination (Join-Path $fixtures 'c4-avatar.png')
-    }
+    if ($variant -eq 'full') { Copy-ComparisonPortraits $entry }
     # Keep OHPM's nested resolution graph, with every junction pointing inside this project.
     $installed = Join-Path $root 'oh_modules'
     foreach ($link in Get-ChildItem -LiteralPath $installed -Recurse -Force -Attributes ReparsePoint) {
@@ -122,6 +148,9 @@ function Read-AvatarHap([string] $path, [bool] $bundled) {
             try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) } finally { $stream.Dispose() }
             $raw.Add($item.FullName, $hash)
             if ($item.FullName.StartsWith($avatarPath)) {
+                if (!$bundled -or !$portraitHashes.ContainsKey($item.FullName) -or $portraitHashes[$item.FullName] -ne $hash) {
+                    throw "Unexpected portrait in HAP: $($item.FullName)"
+                }
                 $images++
                 $imageBytes += $item.CompressedLength
             } elseif ($bundled) {
@@ -133,14 +162,13 @@ function Read-AvatarHap([string] $path, [bool] $bundled) {
         }
         $source = Join-Path $root 'entry/src/main'
         $rawRoot = Join-Path $source 'resources/rawfile'
-        $expectedImages = 0
+        $expectedImages = if ($bundled) { $portraitHashes.Count } else { 0 }
         foreach ($file in Get-ChildItem -LiteralPath $rawRoot -File -Recurse) {
             $key = [IO.Path]::GetRelativePath($source, $file.FullName).Replace('\','/')
-            if (!$bundled -and $key.StartsWith($avatarPath)) { continue }
+            if ($key.StartsWith($avatarPath)) { throw "Unexpected portrait in app sources: $key" }
             if (!$raw.ContainsKey($key) -or $raw[$key] -cne (Get-FileHash -LiteralPath $file.FullName).Hash) {
                 throw "Missing or changed raw resource $key."
             }
-            if ($key.StartsWith($avatarPath)) { $expectedImages++ }
         }
         if ($images -ne $expectedImages -or ($images -gt 0) -ne $bundled -or $raw.Count - $images -ne $nonAvatarFiles.Count) {
             throw "Unexpected HAP resources: $images avatars, $($raw.Count) raw files."
@@ -166,6 +194,7 @@ try {
         bundleName = $expected.bundleName
         buildMode = $mode
         versionCode = $expected.versionCode
+        avatarIndexVersion = $index.version
         full = $full
         lite = $lite
         savedBytes = $full.bytes - $lite.bytes

@@ -4,8 +4,8 @@ import Want from '@ohos.app.ability.Want';
 import window from '@ohos.window';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { setAppContext, setMainWindow } from '../infra/appContext'
-import { checkReferenceData, loadAaciData, loadEquipmentClassification, loadLoSBranches,
-  loadSpecialAttacks, loadTransportPoints } from '../features/referenceData';
+import { checkReferenceData, loadAaciData, loadDamageScenarios, loadEquipmentClassification, loadLoSBranches,
+  loadRouteConfig, loadSpecialAttacks, loadTransportPoints } from '../features/referenceData';
 import { initPersistDeps } from '../infra/deps';
 import { initHandlerRegistry } from '../features/router/persist/registry';
 import { initAlerts, initExpeditionScheduler, getExpeditionScheduler, setAlertConfig,
@@ -86,6 +86,8 @@ export default class EntryAbility extends UIAbility {
     void loadSpecialAttacks();
     void loadLoSBranches();
     void loadTransportPoints();
+    void loadDamageScenarios();
+    void loadRouteConfig();
 
     webview.WebCookieManager.putAcceptCookieEnabled(true);
     webview.WebCookieManager.putAcceptThirdPartyCookieEnabled(true);

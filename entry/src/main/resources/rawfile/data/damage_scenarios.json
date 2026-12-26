@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "nightDiveBombers": [
+    552,
+    557,
+    558
+  ],
+  "otherReducedPlanes": [
+    154,
+    242,
+    243,
+    244
+  ],
+  "photoBombers": [
+    320
+  ],
+  "nightZuiun": [
+    490
+  ],
+  "depthCharges": [
+    226,
+    227,
+    378,
+    439,
+    488
+  ],
+  "projectors": [
+    44,
+    45,
+    287,
+    288,
+    377,
+    472,
+    569
+  ],
+  "nightCarriers": [
+    529,
+    536,
+    646,
+    889
+  ],
+  "nightCarrierNames": [
+    "Graf Zeppelin",
+    "Graf Zeppelin改",
+    "Saratoga",
+    "大鷹改二",
+    "大鹰改二",
+    "神鷹改二",
+    "神鹰改二",
+    "雲鷹改二",
+    "云鹰改二",
+    "加賀改二護",
+    "加贺改二护",
+    "Lexington",
+    "Lexington改",
+    "Wasp",
+    "Wasp改"
+  ],
+  "nightZuiunFragments": [
+    "夜間瑞雲",
+    "夜间瑞云"
+  ],
+  "mortarFragments": [
+    "迫撃砲",
+    "迫击炮"
+  ],
+  "projectorFragments": [
+    "投射機",
+    "投射机",
+    "噴進砲",
+    "喷进炮",
+    "Weapon Alpha",
+    "Mk.32"
+  ],
+  "depthChargeFragments": [
+    "爆雷",
+    "Hedgehog",
+    "短魚雷",
+    "短鱼雷"
+  ]
+}
