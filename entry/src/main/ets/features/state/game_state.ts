@@ -4,6 +4,7 @@ import { Admiral, Materials, Deck, Ship, Ndock, Kdock, Quest, QuestState } from 
 import type { LbasBase, LbasSquadron } from '../../domain/models/struct/lbas';
 import type { MapResourceGain } from '../../domain/models/struct/map';
 import type { DamageControlItem } from '../../domain/models/struct/slotitem';
+import type { PurchasedItem } from '../../domain/models/struct/useitem';
 import { getSortieContext } from '../../domain/service/sortie';
 import { kvSet } from "../../infra/storage/kv";
 import {
@@ -99,6 +100,7 @@ class GameStateManager {
     admiral: null,
     materials: null,
     useItemCounts: null,
+    purchasedItems: null,
     sortieResourceGains: null,
     decks: [],
     combinedFleetType: 0,
@@ -140,6 +142,7 @@ class GameStateManager {
     slotItemNames: new Map(),
     useItemMasterNames: new Map(),
     slotItemIndex: new Map(),
+    slotItemInventoryReady: false,
     slotItemLocks: new Map(),
     slotItemLevels: new Map(),
     slotItemAlvs: new Map(),
@@ -232,6 +235,23 @@ class GameStateManager {
       }
     }
     this.state.useItemCounts = next;
+    this.state.lastUpdatedAt = Date.now();
+    this.notifyListeners('materials');
+  }
+
+  updatePurchasedItems(items: ReadonlyArray<PurchasedItem> | null): void {
+    if (items === null && this.state.purchasedItems === null) return;
+    this.state.purchasedItems = items ? new Map(items.map(item => [item.packageId, item])) : null;
+    this.state.lastUpdatedAt = Date.now();
+    this.notifyListeners('materials');
+  }
+
+  claimPurchasedItem(packageId: number): void {
+    const items = this.state.purchasedItems;
+    const item = items?.get(packageId);
+    if (!items || !item) return;
+    if (item.count <= 1) items.delete(packageId);
+    else items.set(packageId, { ...item, count: item.count - 1 });
     this.state.lastUpdatedAt = Date.now();
     this.notifyListeners('materials');
   }
@@ -1369,6 +1389,7 @@ class GameStateManager {
       admiral: null,
       materials: null,
       useItemCounts: null,
+      purchasedItems: null,
       sortieResourceGains: null,
       decks: [],
       combinedFleetType: 0,
@@ -1410,6 +1431,7 @@ class GameStateManager {
       slotItemNames: new Map(),
       useItemMasterNames: new Map(),
       slotItemIndex: new Map(),
+      slotItemInventoryReady: false,
       slotItemLocks: new Map(),
       slotItemLevels: new Map(),
       slotItemAlvs: new Map(),
@@ -1655,6 +1677,8 @@ class GameStateManager {
   ): void {
     let changed = false;
     if (mode === 'replace') {
+      changed = !this.state.slotItemInventoryReady;
+      this.state.slotItemInventoryReady = true;
       const owned = new Set(items.map(item => item.uid));
       this.state.slotItemIndex.forEach((_masterId, uid) => {
         if (owned.has(uid)) return;

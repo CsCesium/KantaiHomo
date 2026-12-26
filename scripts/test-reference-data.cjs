@@ -1948,6 +1948,96 @@ function equipmentRelease(revision, edit = () => {}, editGroup = () => {}) {
   return { ...release, rules, equipmentHash };
 }
 
+// The mock runs in ordinary CI. The two opt-in modes use the app's pinned key and
+// exercise a signed r1 cache against either the local signing host or public Pages.
+async function verifyEquipmentUpgrade(t, mode) {
+  const { state, openApp, restart, dir, manifest } = harness(t, false);
+  const network = {};
+  if (mode === 'mock') {
+    state.release = makeRelease(1);
+    await restart().refresh();
+    network.release = equipmentRelease(2);
+  } else {
+    state.realKey = true;
+    const envelope = JSON.stringify(first);
+    const r1 = await manifest.authenticate(envelope, version);
+    const bytes = Buffer.from(JSON.stringify(source));
+    assert.equal(sha(bytes), r1.object.sha256, 'r1 cache requires the original remodel table');
+    fs.mkdirSync(path.join(dir, 'objects'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'objects', r1.object.sha256), bytes);
+    fs.writeFileSync(path.join(dir, 'active.json'), JSON.stringify({ envelope, checkedAt: 0 }));
+    if (mode === 'local') {
+      const repo = path.resolve(process.env.KH_RESOURCE_REPO);
+      const { loopback } = await import(require('node:url').pathToFileURL(path.join(repo, 'scripts/loopback.mjs')).href);
+      network.loopback = await loopback(path.join(repo, '.beta/site'));
+      t.after(() => network.loopback.server.close());
+    } else {
+      assert.equal(mode, 'live');
+      network.live = true;
+    }
+  }
+  const app = openApp();
+  const before = await app.referenceStatus();
+  assert.equal(before.source, 'Beta r1');
+  assert.equal(before.equipment.source, '随包');
+  const upgrade = async client => {
+    state.requests.length = 0;
+    Object.assign(state, network);
+    await client.checkReferenceNow();
+    state.loopback = state.release = null;
+    state.live = false;
+    assert.equal(client.referenceFailed(), false);
+    const record = (await restart().snapshot()).manifest;
+    assert.equal(record.revision, 2);
+    assert.deepEqual(Object.keys(record.groups).sort(), ['equipment', 'remodel']);
+    for (const name of ['remodel', 'equipment']) {
+      await assert.rejects(manifest.authenticate(record.envelope, 1000010, name), /Incompatible/);
+    }
+    const info = record.groups.equipment.objects.classification;
+    assert.deepEqual(state.requests, [manifestUrl, base + 'objects/sha256/' + info.sha256]);
+    const file = path.join(dir, 'equipment/objects', info.sha256);
+    const bytes = fs.readFileSync(file);
+    assert.equal(sha(bytes), info.sha256);
+    assert.equal(bytes.length, info.bytes);
+    assert.deepEqual(JSON.parse(bytes), JSON.parse(JSON.stringify(equipmentRules.bundledEquipmentRules(originalEquipment))));
+    return file;
+  };
+  const file = await upgrade(app);
+  assert.equal((await app.referenceStatus()).equipment.next, 'Beta r2');
+  const offline = openApp();
+  await automaticCheck(offline);
+  await offline.loadEquipmentClassification();
+  const installed = await offline.referenceStatus();
+  assert.equal(installed.equipment.source, 'Beta r2');
+  assert.equal(installed.quests.source, '随包');
+  assert.equal(installed.avatars.source, '舰名');
+  await offline.rollbackReference(2, 0, 'equipment');
+  const held = openApp();
+  const fallback = await held.referenceStatus();
+  assert.equal(fallback.equipment.source, '随包');
+  assert.equal(fallback.source, 'Beta r2');
+  await held.resumeReference(2, 'equipment');
+  assert.equal((await openApp().referenceStatus()).equipment.source, 'Beta r2');
+  assert.equal(state.requests.length, 2, 'offline restart, rollback and resume must not download');
+
+  fs.writeFileSync(file, 'corrupt');
+  const damaged = openApp();
+  const status = await damaged.referenceStatus();
+  assert.equal(status.equipment.source, '随包');
+  assert.equal(status.equipment.meta.pendingRevision, 2);
+  assert.equal(status.source, 'Beta r2');
+  assert.equal(await upgrade(damaged), file);
+  assert.equal((await openApp().referenceStatus()).equipment.source, 'Beta r2');
+}
+
+test('lite r1 to r2 fetches only equipment and repairs it independently', t => verifyEquipmentUpgrade(t, 'mock'));
+
+if (process.env.KH_EQUIPMENT_PILOT) {
+  const mode = process.env.KH_EQUIPMENT_PILOT;
+  assert(['local', 'live'].includes(mode), 'KH_EQUIPMENT_PILOT must be local or live');
+  test('signed equipment pilot over HTTPS (' + mode + ')', t => verifyEquipmentUpgrade(t, mode));
+}
+
 test('panel tags honor exclusions, distinct resistance tiers and atomic index replacement', () => {
   const panel = panelModule();
   const icons = compile('features/panel/panelConfig', { './equipmentClassification': panel });

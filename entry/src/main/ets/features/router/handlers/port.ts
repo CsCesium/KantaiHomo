@@ -14,7 +14,7 @@ import {
   Ship,
   shipToRow
 } from '../../../domain/models';
-import { updateFromPort, updateAdmiral, updateMaterials, updateDecks, updateNdocks, updateKdocks,
+import { getGameState, updateFromPort, updateAdmiral, updateMaterials, updateDecks, updateNdocks, updateKdocks,
   updateShips, clearBattleState, clearEscapedShips, clearSortieResourceGains,
   clearSpecialAttackTriggeredShips } from '../../state';
 import { clearSortieContext, getSortieContext } from '../../../domain/service';
@@ -55,6 +55,13 @@ class PortPersistHandler implements Handler {
   private async handleSnapshot(payload: PortSnapshot, ts: number, deps: PersistDeps): Promise<void> {
     const snapshot = payload;
     const sortie = getSortieContext();
+    // 返港可能只刷新舰娘列表。只有本次出击触发且服务器确认已离开装备槽的损管才从库存扣除。
+    if (sortie?.usedDamageControlUids?.size && sortie.resourceMemberId === snapshot.admiral.memberId &&
+      snapshot.ships.length > 0) {
+      const spent = Array.from(sortie.usedDamageControlUids).filter(uid =>
+        !snapshot.ships.some(ship => ship.exSlot === uid || ship.slots.includes(uid)));
+      if (spent.length) getGameState().removeSlotItems(spent);
+    }
     // 先清空战斗 / 出击 / 退避 / 出击资源累计状态，再写入入港数据，
     // 保证 BattlePreview 在返港时能正确退场。
     clearBattleState();

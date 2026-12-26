@@ -1,11 +1,19 @@
 import type { RequireInfoUpdateEvent } from '../../../domain/events/require_info';
 import { admiralToRow, kdockToRow } from '../../../domain/models';
-import { updateAdmiral, updateKdocks, updateUseItems } from '../../state';
+import { getGameState, updateAdmiral, updateKdocks, updateUseItems } from '../../state';
 import { registerHandler } from '../persist/registry';
 import type { Handler, HandlerEvent, PersistDeps } from '../persist/type';
 
 class RequireInfoPersistHandler implements Handler {
   async handle(ev: HandlerEvent, deps: PersistDeps): Promise<void> {
+    if (ev.type === 'PURCHASED_ITEMS_UPDATE') {
+      getGameState().updatePurchasedItems(ev.payload);
+      return;
+    }
+    if (ev.type === 'PURCHASED_ITEM_CLAIMED') {
+      getGameState().claimPurchasedItem(ev.payload.packageId);
+      return;
+    }
     if (ev.type === 'USEITEMS_UPDATE') {
       updateUseItems(ev.payload);
       return;
@@ -14,6 +22,8 @@ class RequireInfoPersistHandler implements Handler {
 
     const payload = (ev as RequireInfoUpdateEvent).payload;
 
+    // Login refreshes regular inventory. Packages arrive only after opening the item list.
+    getGameState().updatePurchasedItems(null);
     updateAdmiral(payload.admiral);
     updateKdocks(payload.kdocks);
     if (payload.useItems) updateUseItems(payload.useItems);
@@ -38,3 +48,5 @@ class RequireInfoPersistHandler implements Handler {
 const handler = new RequireInfoPersistHandler();
 registerHandler('REQUIRE_INFO_UPDATE', handler);
 registerHandler('USEITEMS_UPDATE', handler);
+registerHandler('PURCHASED_ITEMS_UPDATE', handler);
+registerHandler('PURCHASED_ITEM_CLAIMED', handler);

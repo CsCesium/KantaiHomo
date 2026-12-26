@@ -5,3 +5,9 @@ export interface UseItemStack {
   extras?: Record<string, unknown>;
 }
 
+export interface PurchasedItem {
+  packageId: number;
+  name: string;
+  count: number;
+}
+

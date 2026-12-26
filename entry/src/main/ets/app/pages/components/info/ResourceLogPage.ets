@@ -5,6 +5,9 @@ import { changeColor, InventoryChange, resourceEntry, ResourceEntry, ResourceTre
   resourceTrends, signed } from '../../../../features/resources/log';
 import { formatMmDdHhMm, mapCode } from './sortieLogModel';
 import ResourceChart from './ResourceChart';
+import ResourceItems from './ResourceItems';
+
+type ResourceTab = 'sorties' | 'trends' | 'items';
 
 const ACCENT = '#55DAF3';
 const MUTED = '#A0B1C4';
@@ -18,7 +21,7 @@ const PAGE_SIZE = 20;
 @ComponentV2
 export default struct ResourceLogPage {
   @Event onClose: () => void;
-  @Local chart: boolean = false;
+  @Local tab: ResourceTab = 'sorties';
   @Local period: number = 1;
   @Local mapInput: string = '';
   @Local map: string = '';
@@ -44,6 +47,12 @@ export default struct ResourceLogPage {
 
   private async load(page: number = 0): Promise<void> {
     const request = ++this.request;
+    if (request > 1) this.scroll.scrollEdge(Edge.Top);
+    if (this.tab === 'items') {
+      this.loading = false;
+      this.error = '';
+      return;
+    }
     const user = getActiveUserKey();
     const end = Date.now();
     const days = DAYS[this.period];
@@ -52,9 +61,8 @@ export default struct ResourceLogPage {
     this.error = '';
     this.expanded = '';
     this.page = page;
-    if (request > 1) this.scroll.scrollEdge(Edge.Top);
     try {
-      if (this.chart) {
+      if (this.tab === 'trends') {
         const history = await sampleHistory(this.start, end, INTERVAL[this.period]);
         if (request !== this.request) return;
         this.trends = resourceTrends(history);
@@ -87,30 +95,35 @@ export default struct ResourceLogPage {
     void this.load();
   }
 
-  @Builder private Tab(label: string, chart: boolean): void {
-    Text(label).fontSize(14).fontColor(this.chart === chart ? ACCENT : MUTED)
-      .fontWeight(this.chart === chart ? FontWeight.Bold : FontWeight.Normal)
-      .padding({ left: 9, right: 9, top: 8, bottom: 8 })
-      .borderWidth({ bottom: 2 }).borderColor(this.chart === chart ? ACCENT : Color.Transparent)
+  @Builder private Tab(label: string, tab: ResourceTab): void {
+    Text(label).fontSize(13).fontColor(this.tab === tab ? ACCENT : MUTED)
+      .fontWeight(this.tab === tab ? FontWeight.Bold : FontWeight.Normal)
+      .padding({ left: 6, right: 6, top: 8, bottom: 8 })
+      .borderWidth({ bottom: 2 }).borderColor(this.tab === tab ? ACCENT : Color.Transparent)
       .onClick(() => {
-        this.chart = chart;
-        if (chart && !DAYS[this.period]) this.period = 1;
+        this.tab = tab;
+        if (tab === 'trends' && !DAYS[this.period]) this.period = 1;
         void this.load();
       })
   }
 
   @Builder private Header(): void {
     Row() {
-      Text('资源日志').fontSize(17).fontWeight(FontWeight.Medium).fontColor('#FFF').layoutWeight(1)
-      this.Tab('出击明细', false)
-      this.Tab('资源趋势', true)
+      Text('资源日志').maxFontSize(17).minFontSize(12).maxLines(1)
+        .fontWeight(FontWeight.Medium).fontColor('#FFF').layoutWeight(1)
+      this.Tab('出击明细', 'sorties')
+      this.Tab('资源趋势', 'trends')
+      this.Tab('持有道具', 'items')
       Button('×').width(40).height(40).fontSize(22).fontColor(MUTED).backgroundColor(Color.Transparent)
         .onClick(() => this.onClose?.())
     }
     .width('100%').height(48).padding({ left: 14, right: 4 }).backgroundColor('#0F1118')
+  }
+
+  @Builder private Filters(): void {
     Row({ space: 5 }) {
       ForEach(DAYS, (days: number, index: number) => {
-        if (days || !this.chart) {
+        if (days || this.tab === 'sorties') {
           Text(days === 1 ? '24 时' : days ? days + ' 天' : '全部')
             .fontSize(13).fontColor(this.period === index ? ACCENT : MUTED)
             .height(30).layoutWeight(1).textAlign(TextAlign.Center)
@@ -121,7 +134,7 @@ export default struct ResourceLogPage {
       Text('刷新').fontSize(13).fontColor(ACCENT).height(32).width(44).textAlign(TextAlign.Center)
         .onClick(() => { void this.load(); })
     }.width('100%').padding({ left: 12, right: 8, top: 8, bottom: 6 })
-    if (!this.chart) {
+    if (this.tab === 'sorties') {
       Row({ space: 8 }) {
         TextInput({ text: this.mapInput, placeholder: '全部海域，如 1-1' })
           .height(34).fontSize(13).backgroundColor(SURFACE).fontColor('#FFF').placeholderColor(MUTED)
@@ -250,13 +263,18 @@ export default struct ResourceLogPage {
   build() {
     Column() {
       this.Header()
+      if (this.tab !== 'items') {
+        this.Filters()
+      }
       Scroll(this.scroll) {
         Column({ space: 10 }) {
-          if (this.error) {
+          if (this.tab === 'items') {
+            ResourceItems()
+          } else if (this.error) {
             Text(this.error).fontSize(14).fontColor('#FFAD95').padding(24)
           } else if (this.loading) {
             LoadingProgress().width(32).height(32).color(ACCENT)
-          } else if (this.chart) {
+          } else if (this.tab === 'trends') {
             this.Trends()
           } else {
             this.Sorties()

@@ -32,6 +32,22 @@ if ($LASTEXITCODE) { throw 'Resource tests failed' }
 - 首次迁移验收用 `-RequireParity`，要求 14 组资料与应用随包数据一致。任务按三张表与许可合并，装备分类按应用读取的七组规则比对。后续只更新远端资料时可去掉这个参数，检查输出中的差异名单是否符合计划。即使去掉参数，HAP 与本地应用源码不一致仍会报错。
 - 需要验证已公开版本时，可在当前 PowerShell 会话设置 `$env:KH_VERIFY_LIVE_BETA = '1'` 后运行 `node --test --test-name-pattern='live Pages manifest' scripts/test-reference-data.cjs`。测试只读访问公开站点，用客户端公钥验证改修资料。完成后用 `Remove-Item Env:KH_VERIFY_LIVE_BETA` 清除该测试开关。
 
+### Beta r2 装备分类试点
+
+常规回归用临时密钥模拟 r1 升级到 r2。验收已签名的试点时，以下命令从真实的 r1 签名和当前随包改修表还原隔离缓存，使用应用内置公钥。签发机在发布前选择 `local`，它会从上面的 `KH_RESOURCE_REPO` 加载回环服务并只读访问 `.beta/site`。部署后选择 `live`，只读请求公开 Pages。
+
+```powershell
+$env:KH_EQUIPMENT_PILOT = 'live'
+try {
+  node --test --test-name-pattern='signed equipment pilot' scripts/test-reference-data.cjs
+  if ($LASTEXITCODE) { throw 'Equipment pilot failed' }
+} finally {
+  Remove-Item Env:KH_EQUIPMENT_PILOT
+}
+```
+
+试点仅适用于公开清单为 r2、改修沿用 r1、装备分类与随包七类一致的阶段。验收要求只下载清单和装备分类，重启后使用 Beta 分类，其他未发布组仍使用本地资料。断网回退和恢复不得发起请求。损坏临时装备缓存后只补下该对象，改修继续可用。此测试在 Node 中运行客户端 TypeScript，实机验收另行执行。
+
 ### 升级与回退验收
 
 1. 识别安装包时同时记录 `versionName` 与 `versionCode`。已发布的 `v1.1.5` 对应 1000010，资料更新能力从 1000011 开始。已发布的旧包需要先升级应用。不要重用已有 Release 标签。

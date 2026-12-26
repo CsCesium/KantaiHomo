@@ -7,7 +7,7 @@ const ts = require(process.argv[2] || 'typescript');
 const root = path.join(__dirname, '../entry/src/main/ets');
 
 function load(file, adapters = {}) {
-  const code = ts.transpileModule(fs.readFileSync(path.join(root, file + '.ts'), 'utf8'), {
+  const code = ts.transpileModule(fs.readFileSync(path.join(root, file.endsWith('.ets') ? file : file + '.ts'), 'utf8'), {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
   }).outputText;
   const mod = { exports: {} };
@@ -19,6 +19,213 @@ function load(file, adapters = {}) {
 }
 
 const log = load('features/resources/log');
+const slots = load('domain/models/struct/slotitem');
+const items = load('features/resources/items', {'../../domain/models/struct/slotitem':slots});
+
+function inventoryState() {
+  return load('features/state/game_state', {
+    '../../domain/models': {}, '../../infra/storage/kv': {},
+    '../../domain/service/sortie': {getSortieContext: () => null},
+  });
+}
+
+test('inventory distinguishes unsynced, partial, empty and reset accounts', () => {
+  const state = inventoryState();
+  const read = () => items.itemInventory(state.getGameState().getState());
+  assert.equal(read().ring.count, null);
+  assert.equal(read().team.count, null);
+  state.updateSlotItemIndex([{uid:12,masterId:42}]);
+  assert.equal(read().team.count, null);
+  state.updateUseItems([]);
+  assert.equal(read().medal.count, 0);
+  assert.equal(read().goddess.count, null);
+  state.updateSlotItemIndex([], 'replace');
+  assert.equal(read().team.count, 0);
+  assert.equal(read().goddess.count, 0);
+  state.clearGameState();
+  assert.equal(read().ring.count, null);
+  assert.equal(read().team.count, null);
+});
+
+test('inventory keeps rings and medals separate and counts only held items, including new drops', () => {
+  const state = inventoryState();
+  const read = () => items.itemInventory(state.getGameState().getState());
+  state.updateUseItemMasterNames([{id:68,name:'秋刀魚'}, {id:61,name:'甲種勲章'}]);
+  state.updateUseItems([{itemId:55,count:3}, {itemId:57,count:19}, {itemId:68,count:0},
+    {itemId:61,count:7}, {itemId:122,count:2}]);
+  assert.equal(read().ring.count, 3);
+  assert.equal(read().medal.count, 19);
+  assert.deepEqual(read().owned.map(row => row.name), ['書類一式＆指輪','勲章','甲種勲章','道具 #122']);
+  state.recordUseItemDrop(68);
+  state.updateUseItemMasterNames([{id:122,name:'新道具'}]);
+  assert.deepEqual(read().owned.map(row => [row.name,row.count]),
+    [['書類一式＆指輪',3],['勲章',19],['甲種勲章',7],['秋刀魚',1],['新道具',2]]);
+  assert.deepEqual(items.filterItems(read().owned, ' 戒指 ').map(row => row.count), [3]);
+  assert.deepEqual(items.filterItems(read().owned, '勲章').map(row => row.count), [19,7]);
+  state.updateUseItems([{itemId:57,count:18}]);
+  assert.equal(read().ring.count, 0);
+  assert.equal(read().medal.count, 18);
+  assert.deepEqual(read().owned.map(row => row.key), ['item-57']);
+});
+
+test('inventory counts normal and expansion slots, idle gear and supply items by instance', () => {
+  const state = inventoryState();
+  const data = state.getGameState().getState();
+  state.updateUseItems([{itemId:42,count:6}]);
+  state.updateSlotItemIndex([{uid:1,masterId:42},{uid:2,masterId:42,locked:true},
+    {uid:3,masterId:43},{uid:4,masterId:145},{uid:5,masterId:145},{uid:6,masterId:146},
+    {uid:7,masterId:1}], 'replace');
+  assert.equal(items.itemInventory(data).team.equipped, undefined);
+  data.slotItemEquipTypes.set(145, slots.SlotItemEquipType.Ration);
+  data.slotItemEquipTypes.set(146, slots.SlotItemEquipType.Supply);
+  data.ships.set(11, {slots:[1,4,-1],exSlot:3});
+  const before = items.itemInventory(data);
+  assert.equal(before.team.count, 2);
+  assert.equal(before.goddess.count, 1);
+  assert.equal(items.equippedText(before.team), '已装备 1 · 闲置 1');
+  assert.equal(items.equippedText(before.goddess), '已装备 1 · 闲置 0');
+  assert.deepEqual(before.owned.map(row=>[row.key,row.count,row.equipped]),
+    [['item-50',2,1],['item-51',1,1],['item-66',2,1],['item-67',1,0],['item-42',6,undefined]]);
+  const during = items.itemInventory(data, new Set([1,3]));
+  assert.equal(during.team.count, 1);
+  assert.equal(during.team.equipped, 0);
+  assert.equal(during.goddess.count, 0);
+  assert.deepEqual(items.filterItems(during.owned, '损管').map(row => row.count), [1]);
+  assert.equal(data.slotItemIndex.size, 7);
+});
+
+test('main and extended shelves use distinct material and equipment counts without duplicate stacks', () => {
+  const state = inventoryState();
+  const read = () => items.itemInventory(state.getGameState().getState());
+  const ids = [1,2,3,4,10,11,12,49,50,51,52,54,55,56,57,58,59,60,61,62,63,64,65,66,67,69,70,71,
+    73,74,75,76,77,78,89,90,91,92,94,95,96,97,98,99,100,101,102];
+  state.updateUseItems(ids.concat(125).map(itemId => ({itemId,count:99})));
+  assert.equal(read().synced, false);
+  assert.equal(read().team.count, 99);
+  state.updateMaterials(stock);
+  state.updateSlotItemIndex([42,43,145,146,150,241,241,1].map((masterId,i)=>({masterId,uid:i+1})), 'replace');
+  const inventory = read();
+  assert.equal(inventory.synced, true);
+  const counts = new Map(inventory.owned.map(row => [row.key,row.count]));
+  assert.equal(inventory.owned.length, ids.length + 1);
+  for (const id of ids) assert.ok(counts.has('item-' + id));
+  assert.deepEqual([1,2,3,4].map(id=>counts.get('item-' + id)),[20,10,30,40]);
+  assert.deepEqual([50,51,66,67,69,76].map(id=>counts.get('item-' + id)),[1,1,1,1,1,2]);
+  assert.equal(inventory.owned.at(-1).key, 'item-125');
+  state.updateMaterials({...stock,screw:0});
+  state.updateSlotItemIndex([], 'replace');
+  assert.equal(read().owned.some(row => ['item-4','item-50','item-69','item-76'].includes(row.key)), false);
+  assert.equal(state.getUseItemCount(69),99);
+});
+
+function inventoryApi(state) {
+  const utils = load('features/utils/common', {'../../domain/models':{}});
+  const useitem = load('domain/models/normalizer/useitem');
+  const parser = load('features/parsers/module/require_info', {
+    './common':load('features/parsers/module/common', {'../../utils/common':utils}),
+    '../../utils/common':utils,
+    '../../../domain/models/normalizer/useitem':useitem,
+    '../../../domain/models/normalizer/require_info':load('domain/models/normalizer/require_info', {
+      '..':useitem, './admiral':load('domain/models/normalizer/admiral'),
+      './k_dock':load('domain/models/normalizer/k_dock'), './slotitem':load('domain/models/normalizer/slotitem'),
+    }),
+  });
+  const pipeline = load('features/parsers/pipeline');
+  load('features/parsers/pipelines/require_info.ets', {'../pipeline':pipeline,'../module/require_info':parser});
+  const handlers = {};
+  load('features/router/handlers/require_info', {
+    '../../../domain/models':{}, '../../state':{...state,updateAdmiral(){},updateKdocks(){}},
+    '../persist/registry':{registerHandler:(name,handler)=>{handlers[name]=handler;}},
+  });
+  return async (endpoint, data, requestBody='', result=1) => {
+    const dump = {url:'/kcsapi/' + endpoint, requestBody,
+      responseText:'svdata=' + JSON.stringify({api_result:result,api_data:data})};
+    for (const ev of pipeline.parseDump(dump).mainEvents) await handlers[ev.type].handle(ev,{});
+  };
+}
+
+test('login invalidates unclaimed packages and both member response formats refresh held items', async () => {
+  const state = inventoryState();
+  const send = inventoryApi(state);
+  const read = () => items.itemInventory(state.getGameState().getState());
+  await send('api_get_member/payitem',[{api_payitem_id:'20',api_count:1}]);
+  await send('api_get_member/require_info',{api_basic:{api_member_id:5},api_useitem:[{api_id:57,api_count:8}]});
+  assert.equal(read().purchased,null);
+  assert.equal(read().medal.count,8);
+  await send('api_get_member/useitem',{api_useitem:[{api_id:55,api_count:2}]});
+  assert.equal(read().medal.count,0);
+  assert.equal(read().ring.count,2);
+  await send('api_get_member/useitem',{});
+  assert.equal(read().ring.count,2);
+  await send('api_get_member/useitem',[]);
+  assert.equal(read().ring.count,0);
+});
+
+test('purchased packages have a separate ID space, replace snapshots and clear with the account', async () => {
+  const state = inventoryState();
+  const send = inventoryApi(state);
+  const read = () => items.itemInventory(state.getGameState().getState());
+  assert.equal(read().purchased, null);
+  await send('api_get_member/useitem', [{api_id:11,api_count:3}]);
+  const endpoint = 'api_get_member/payitem';
+  await send(endpoint, [{api_payitem_id:'11',api_name:'応急修理要員',api_count:2},
+    {api_payitem_id:20,api_name:'書類一式＆指輪',api_count:0},
+    {api_payitem_id:135,api_name:' 新礼包 ',api_count:1}]);
+  assert.deepEqual(read().owned.map(row=>[row.key,row.count]), [['item-11',3]]);
+  assert.deepEqual(read().purchased.map(row=>[row.key,row.count]), [['pay-11',2],['pay-135',1]]);
+  assert.equal(items.filterItems(read().purchased,'礼包')[0].name,'新礼包');
+  await send(endpoint, [], '', 0);
+  await send(endpoint, {});
+  assert.equal(read().purchased.length,2);
+  await send(endpoint, null);
+  assert.deepEqual(read().purchased,[]);
+  assert.equal(read().owned.length,1);
+  state.clearGameState();
+  assert.equal(read().purchased,null);
+});
+
+test('only a successful, confirmed pickup reduces purchased stock, independent of use-item refreshes', async () => {
+  const state = inventoryState();
+  const send = inventoryApi(state);
+  const read = () => items.itemInventory(state.getGameState().getState());
+  await send('api_get_member/payitem',[{api_payitem_id:'20',api_name:'書類一式＆指輪',api_count:2}]);
+  const pickup = (flag,force,result=1) => send('api_req_member/payitemuse',{api_caution_flag:flag},
+    'api_payitem_id=20&api_force_flag=' + force,result);
+  await pickup(1,0);
+  await pickup(0,1,0);
+  assert.equal(read().purchased[0].count,2);
+  await pickup(1,1);
+  assert.equal(read().purchased[0].count,1);
+  await send('api_get_member/useitem',[{api_id:55,api_count:1}]);
+  assert.equal(read().ring.count,1);
+  assert.equal(read().purchased[0].count,1);
+  await pickup(0,0);
+  assert.deepEqual(read().purchased,[]);
+});
+
+test('port removes spent damage control only for the same account and only if no longer equipped', async () => {
+  const state = inventoryState();
+  state.updateSlotItemIndex([{uid:1,masterId:42},{uid:2,masterId:43},{uid:3,masterId:42}], 'replace');
+  const handlers = {};
+  const ctx = {resourceMemberId:10,usedDamageControlUids:new Set([1,2,3])};
+  load('features/router/handlers/port', {
+    '../../../domain/models':{}, '../../resources/log':log,
+    '../../../domain/service':{getSortieContext:()=>ctx,clearSortieContext(){}},
+    '../../state':{getGameState:state.getGameState,updateFromPort(){},clearBattleState(){},
+      clearEscapedShips(){},clearSortieResourceGains(){},clearSpecialAttackTriggeredShips(){}},
+    '../persist/registry':{registerHandler:(name,handler)=>{handlers[name]=handler;}},
+    '../../../features/alerts/module/ndockTrigger':{},
+  });
+  const port = memberId => handlers.PORT_SNAPSHOT.handle({type:'PORT_SNAPSHOT',
+    payload:{admiral:{memberId},ships:[{uid:11,slots:[3],exSlot:2}]}},{});
+  await port(11);
+  assert.equal(state.getSlotItemMasterId(1), 42);
+  await port(10);
+  assert.equal(state.getSlotItemMasterId(1), undefined);
+  assert.equal(state.getSlotItemMasterId(2), 43);
+  assert.equal(state.getSlotItemMasterId(3), 42);
+});
+
 const models = load('domain/models/mapper/battle', { '..': {} });
 const stock = {fuel:500, ammo:600, steel:700, bauxite:800, instantBuild:10, instantRepair:20, devMaterial:30, screw:40};
 

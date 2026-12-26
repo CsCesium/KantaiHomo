@@ -21,6 +21,8 @@ export type EventType =
   // Require Info (login full-state push: admiral + kdocks + useitems)
     | 'REQUIRE_INFO_UPDATE'
     | 'USEITEMS_UPDATE'
+    | 'PURCHASED_ITEMS_UPDATE'
+    | 'PURCHASED_ITEM_CLAIMED'
   // Expedition
     | 'EXPEDITION_START'
     | 'EXPEDITION_UPDATE'

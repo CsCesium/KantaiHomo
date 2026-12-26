@@ -2,6 +2,7 @@
 
 import type { AerialCombatInfo, LbasWaveInfo } from '../../domain/models/struct/battle';
 import type { Ship } from '../../domain/models/struct/ship';
+import type { PurchasedItem } from '../../domain/models/struct/useitem';
 
 /** 提督快照（用于计算经验/战果变化） */
 export interface AdmiralSnapshot {
@@ -185,6 +186,8 @@ export interface GameState {
   materials: MaterialsSnapshot | null;
   /** 道具数量缓存；null 表示尚未收到库存快照。 */
   useItemCounts: Map<number, number> | null;
+  /** 已购待领取的礼包，首次打开游戏道具一览前尚未同步。 */
+  purchasedItems: Map<number, PurchasedItem> | null;
   /** 本次出击累计获得的资源；null 表示未在出击中或暂未获得 */
   sortieResourceGains: SortieResourceGains | null;
   /** 四个舰队 */
@@ -261,6 +264,8 @@ export interface GameState {
   useItemMasterNames: Map<number, string>;
   /** 装备实例索引 (slotitem uid → masterId) */
   slotItemIndex: Map<number, number>;
+  /** 已收到本账号的全量装备列表，空仓库也算已同步。 */
+  slotItemInventoryReady: boolean;
   /** 装备实例锁定状态。缺少记录时不作为可消耗库存。 */
   slotItemLocks: Map<number, boolean>;
   /** 装备改修度 (slotitem uid → api_level, 0..10) */
