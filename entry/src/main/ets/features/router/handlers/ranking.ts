@@ -3,9 +3,7 @@ import { RankingSnapshot } from '../../state/type';
 import { getAdmiral, updateRanking } from '../../state';
 import { registerHandler } from '../persist/registry';
 import { Handler, HandlerEvent, PersistDeps } from '../persist/type';
-import { kvSet } from '../../../infra/storage/kv';
-
-const KV_RANKING_KEY = 'senka.ranking.v1';
+import { saveRankingToKV } from '../../state/senkaInit';
 
 class RankingPersistHandler implements Handler {
   async handle(ev: HandlerEvent, deps: PersistDeps): Promise<void> {
@@ -22,9 +20,9 @@ class RankingPersistHandler implements Handler {
     const myId = String(admiral.memberId);
     const myNick = admiral.nickname;
 
-    const myEntry = ev.payload.entries.find(
-      e => String(e.memberId) === myId || e.nickname === myNick
-    );
+    const byId = ev.payload.entries.find(e => e.memberId === myId);
+    const byName = ev.payload.entries.filter(e => !e.memberId && e.nickname === myNick);
+    const myEntry = byId ?? (byName.length === 1 ? byName[0] : undefined);
     if (!myEntry) return;
 
     const snapshot: RankingSnapshot = {
@@ -36,7 +34,7 @@ class RankingPersistHandler implements Handler {
     };
 
     const normalized = updateRanking(snapshot);
-    await kvSet(KV_RANKING_KEY, JSON.stringify(normalized));
+    await saveRankingToKV(normalized);
   }
 }
 

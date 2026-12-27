@@ -20,9 +20,9 @@ const RULES: EndpointRule[] = [
 //                  Update this array when the game ships a new client bundle.
 // RANK_SEED      — inline array in __drawRanking, stable across releases.
 // ─────────────────────────────────────────────────────────────────────────────
-// Official main.js, Last-Modified: 2026-11-24T11:24:01Z.
-// SHA-256: 8b54f05aa4f683b1a46c658beb039591fcae9a9e8a6e3c71539572a084c961af
-const PORT_API_SEED = [3765, 2833, 2153, 3235, 2641, 8027, 8468, 7463, 8954, 9362]
+// Official main.js, Last-Modified: 2026-12-27T15:28:43Z.
+// SHA-256: da669cad3d92fe42ef6be1dba6d3fa7d4e18afba5aaf0a6cf6b670af19a3d6b1
+const PORT_API_SEED = [4356, 8428, 2774, 6339, 7676, 3412, 6876, 4681, 5613, 2538]
 const RANK_SEED     = [8931, 1201, 1156, 5061, 4569, 4732, 3779, 4568, 5695, 4619, 4912, 5669, 6586]
 
 // Confirmed obfuscated field names from RecordRankingModel.SetAll (current client):
@@ -57,12 +57,15 @@ function getPortSeed(memberId: number): number {
  * The server encodes as (senka+91)*hashValue*portSd, so this inverts it.
  * portSd depends on the VIEWER's memberId, not the ranked player's.
  */
-function decodeScore(score0: number, rank: number, memberId: number): number {
-  if (score0 <= 0 || rank <= 0 || memberId <= 0) return 0
+function decodeScore(score0: number, rank: number, memberId: number): number | null {
+  if (!Number.isSafeInteger(score0) || !Number.isInteger(rank) || rank <= 0 ||
+      !Number.isSafeInteger(memberId) || memberId <= 0) return null
   const hashValue = RANK_SEED[rank % 13]
   const portSd    = getPortSeed(memberId)
-  if (portSd <= 0) return 0
-  return Math.round(score0 / hashValue / portSd) - 91
+  // Ranking points are integral. A fractional result can indicate a client
+  // version mismatch and must not become the new monthly estimate.
+  const points = score0 / (hashValue * portSd) - 91
+  return Number.isInteger(points) && points >= 0 ? points : null
 }
 
 interface EntryFields {
@@ -79,14 +82,14 @@ function parseEntry(entry: JsonObject, myMemberId: number): EntryFields | null {
   const score0    = getNum(entry, KNOWN_SCORE0, 0)
   if (rank1 > 0 && nickname1) {
     const senka = decodeScore(score0, rank1, myMemberId)
-    return { rank: rank1, nickname: nickname1, memberId: '', senka: Math.max(0, senka) }
+    return senka === null ? null : { rank: rank1, nickname: nickname1, memberId: getStr(entry, LEGACY_MEMBER_ID, ''), senka }
   }
 
   // ② Legacy unobfuscated field names
   const rank2     = getNum(entry, LEGACY_RANK, 0)
   const nickname2 = getStr(entry, LEGACY_NICKNAME, '')
-  const senka2    = getNum(entry, LEGACY_SENKA, 0)
-  if (rank2 > 0 && nickname2) {
+  const senka2    = getNum(entry, LEGACY_SENKA, -1)
+  if (rank2 > 0 && nickname2 && senka2 >= 0) {
     return {
       rank: rank2,
       nickname: nickname2,
@@ -129,8 +132,8 @@ function parseEntry(entry: JsonObject, myMemberId: number): EntryFields | null {
   }
   if (rank3 <= 0) return null
 
-  const senka3 = score0h > 0 ? Math.max(0, decodeScore(score0h, rank3, myMemberId)) : 0
-  return { rank: rank3, nickname: nickname3, memberId: '', senka: senka3 }
+  const senka3 = decodeScore(score0h, rank3, myMemberId)
+  return senka3 === null ? null : { rank: rank3, nickname: nickname3, memberId: '', senka: senka3 }
 }
 
 export function parseRanking(dump: ApiDump): AnyRankingEvt[] {
@@ -156,7 +159,7 @@ export function parseRanking(dump: ApiDump): AnyRankingEvt[] {
   const list: JsonArray | null = asArray(rawList as JsonArray)
   if (!list || list.length === 0) return []
 
-  const myMemberId = getAdmiral()?.memberId ?? 0
+  const myMemberId = Number(getAdmiral()?.memberId ?? 0)
 
   const entries: RankingEntryList['entries'] = []
   for (const item of list) {

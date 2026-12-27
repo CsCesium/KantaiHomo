@@ -86,7 +86,8 @@ export const SCOPE_FIELDS: readonly (keyof EnemyEncounterScope)[] = [
 function covers(outer?: EnemyEncounterScope, inner?: EnemyEncounterScope): boolean {
   return SCOPE_FIELDS.every((key) => {
     const allowed: readonly (string | number)[] | undefined = outer?.[key];
-    return !allowed || !!inner?.[key]?.every((value) => allowed.includes(value));
+    const values: readonly (string | number)[] | undefined = inner?.[key];
+    return !allowed || !!values?.every((value) => allowed.includes(value));
   });
 }
 

@@ -1113,7 +1113,7 @@ class GameStateManager {
     const todayExp = Math.max(0, currentExp - startExp);
 
     let estimatedMonthlySenka: number | null = null;
-    const rs = this.rankingSnapshot;
+    const rs = this.getRankingSnapshot();
     if (rs) {
       const expSinceRanking = Math.max(0, currentExp - rs.exp);
       estimatedMonthlySenka = rs.senka + Math.floor(expSinceRanking / SENKA_EXP_PER_POINT);
@@ -1143,7 +1143,10 @@ class GameStateManager {
    * 获取战绩排行快照
    */
   getRankingSnapshot(): RankingSnapshot | null {
-    return this.rankingSnapshot;
+    const snapshot = this.rankingSnapshot;
+    if (!snapshot || !this.state.admiral || snapshot.memberId !== String(this.state.admiral.memberId) ||
+      getCSTSenkaMonthId(snapshot.capturedAt) !== getCSTSenkaMonthId()) return null;
+    return snapshot;
   }
 
   /**
@@ -1441,6 +1444,7 @@ class GameStateManager {
     this.expHistory = [];
     this.specialAttackTriggeredShipCounts.clear();
     this.dailySenkaStart = null;
+    this.rankingSnapshot = null;
     this.notifyListeners('all');
   }
 

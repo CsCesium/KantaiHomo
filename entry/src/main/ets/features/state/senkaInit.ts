@@ -1,9 +1,15 @@
-import { kvGetString } from '../../infra/storage/kv';
+import { kvGetString, kvSet } from '../../infra/storage/kv';
 import { initDailySenka, initRanking } from './game_state';
 import { RankingSnapshot } from './type';
 
-const KV_RANKING_KEY = 'senka.ranking.v1';
+// v1 may contain inflated points from the previous client. Carrying them
+// forward would mask a lower, correct reading for the rest of the month.
+const KV_RANKING_KEY = 'senka.ranking.v2';
 const KV_DAILY_KEY = 'senka.daily.v1';
+
+export async function saveRankingToKV(snapshot: RankingSnapshot): Promise<void> {
+  await kvSet(KV_RANKING_KEY, JSON.stringify(snapshot));
+}
 
 /**
  * 从 KV 加载战果跟踪数据，在应用启动时调用一次。
