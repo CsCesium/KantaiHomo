@@ -6,7 +6,10 @@ import referenceReadinessTest from './ReferenceReadiness.test';
 import avatarTest from './Avatar.test';
 
 export default function testsuite() {
-  initializeReferenceChannel(BuildProfile.DEBUG);
+  // Hvigor always marks the ohosTest feature debuggable, even for a release target.
+  // Use the requested build mode so the suite checks the matching application's channel.
+  const mode: string = BuildProfile.BUILD_MODE_NAME;
+  initializeReferenceChannel(mode === 'debug');
   abilityTest();
   referenceDataTest();
   referenceReadinessTest();

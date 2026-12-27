@@ -3246,6 +3246,23 @@ if (process.env.KH_RESOURCE_REPO) {
   });
 }
 
+test('the device Stable fixture verifies offline with the release pin and all fourteen capabilities', async t => {
+  const stable = harness(t, false, false);
+  const beta = harness(t, false, true);
+  stable.state.realKey = beta.state.realKey = true;
+  const envelope = compile('../../ohosTest/ets/test/stableFixture').SIGNED_STABLE_V1;
+  const channel = await stable.manifest.readChannel(envelope);
+  assert.equal(channel.revision, 1);
+  assert.deepEqual(Object.keys(channel.groups).sort(), [...allGroups].sort());
+  for (const name of allGroups) {
+    const group = stable.manifest.selectGroup(channel, version, name);
+    assert.equal(group.digest, channel.digest);
+  }
+  await assert.rejects(beta.manifest.readChannel(envelope), /signing key/);
+  await assert.rejects(stable.manifest.readChannel(envelope.replace('LCJyZXZpc2lvbiI6MSwi', 'LCJyZXZpc2lvbiI6Miwi')), /signature/);
+  assert.deepEqual(stable.state.requests, []);
+});
+
 test('release trusts only Stable, keeps a separate cache and respects an existing update opt-out', async t => {
   const s = harness(t, false, false);
   const b = harness(t, false);

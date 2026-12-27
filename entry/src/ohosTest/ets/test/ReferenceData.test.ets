@@ -12,18 +12,23 @@ import { EquipmentIndex } from '../../../main/ets/features/panel/equipmentClassi
 import type { EquipmentRules } from '../../../main/ets/features/panel/equipmentRules';
 import { validateQuestTables } from '../../../main/ets/features/quests/tables';
 import { QuestCounter } from '../../../main/ets/features/quests/counter';
-import { authenticate, checkCandidate, parseRouteAtlas, readChannel } from '../../../main/ets/features/referenceData/manifest';
-import { EquipmentStore, refreshAll, RemodelStore, RouteConfigStore } from '../../../main/ets/features/referenceData/store';
+import { authenticate, checkCandidate, parseRouteAtlas, readChannel, referenceChannel } from '../../../main/ets/features/referenceData/manifest';
+import { AvatarIndexStore, EquipmentStore, refreshAll, RemodelStore } from '../../../main/ets/features/referenceData/store';
 import { SIGNED_BETA_V1 } from './betaFixture';
+import { SIGNED_STABLE_V1 } from './stableFixture';
+
+function signedV1(): string {
+  return referenceChannel().name === 'stable' ? SIGNED_STABLE_V1 : SIGNED_BETA_V1;
+}
 
 // Recreate an installed r1 from the signed fixture and the matching fallback in this build.
 async function seedRemodelV1(dir: string): Promise<void> {
   const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
   const bundled = parseRemodel(utf8(await context.resourceManager.getRawFileContent('data/improvement.json')));
   expect(bundled.count).assertEqual(372);
-  const manifest = await authenticate(SIGNED_BETA_V1, 1000011);
+  const manifest = await authenticate(signedV1(), 1000011);
   await replaceBytes(dir + 'objects/' + manifest.object.sha256, encode(JSON.stringify(bundled)));
-  await replaceBytes(dir + 'active.json', encode(JSON.stringify({ envelope: SIGNED_BETA_V1, checkedAt: 0 })));
+  await replaceBytes(dir + 'active.json', encode(JSON.stringify({ envelope: signedV1(), checkedAt: 0 })));
 }
 
 export default function referenceDataTest() {
@@ -95,18 +100,33 @@ export default function referenceDataTest() {
     });
 
     it('accepts the Windows CNG signature with HarmonyOS cryptoFramework', 0, async () => {
-      const verified = await authenticate(SIGNED_BETA_V1, 1000011);
+      const verified = await authenticate(signedV1(), 1000011);
       expect(verified.revision).assertEqual(1);
       expect(verified.object.bytes).assertEqual(191731);
-      expect(verified.digest).assertEqual('0053c276d8769f1d4e5418e71fd6063841f5942944a1a8dbec7521dc0ca6f7a6');
+      expect(verified.digest).assertEqual(referenceChannel().name === 'stable'
+        ? 'a5d636d220622eb6a171d026c2b5ef9dcc7a0920dcceb89ba8618e4f7f6a1ef5'
+        : '0053c276d8769f1d4e5418e71fd6063841f5942944a1a8dbec7521dc0ca6f7a6');
       checkCandidate(verified, null, verified.expiresAt - 1);
     });
 
+    it('rejects the other channel signature on ' + referenceChannel().label, 0, async () => {
+      let rejected = false;
+      try {
+        await readChannel(referenceChannel().name === 'stable' ? SIGNED_BETA_V1 : SIGNED_STABLE_V1);
+      } catch (_) {
+        rejected = true;
+      }
+      expect(rejected).assertTrue();
+    });
+
     it('rejects a changed signed payload', 0, async () => {
+      const changed = signedV1().replace('cmV2aXNpb24iOjEs', 'cmV2aXNpb24iOjIs')
+        .replace('LCJyZXZpc2lvbiI6MSwi', 'LCJyZXZpc2lvbiI6Miwi');
+      expect(changed === signedV1()).assertFalse();
       let rejected = false;
       try {
         // Change only revision 1 to 2, leaving schema and channel valid.
-        await authenticate(SIGNED_BETA_V1.replace('cmV2aXNpb24iOjEs', 'cmV2aXNpb24iOjIs'), 1000011);
+        await authenticate(changed, 1000011);
       } catch (_) {
         rejected = true;
       }
@@ -117,8 +137,8 @@ export default function referenceDataTest() {
       const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
       const root = await fs.mkdtemp(context.cacheDir + '/reference-compat-XXXXXX');
       try {
-        const signed = await readChannel(SIGNED_BETA_V1);
-        const optional = new RouteConfigStore(root, 1000011);
+        const signed = await readChannel(signedV1());
+        const optional = new AvatarIndexStore(root, 1000011);
         await optional.refresh(false, Promise.resolve(signed));
         expect((await optional.snapshot()) === null).assertTrue();
         expect((await optional.trusted()) === null).assertTrue();
@@ -137,11 +157,11 @@ export default function referenceDataTest() {
     it('restores a verified snapshot offline and rejects corrupt cache files', 0, async () => {
       // The test ability runs separately from EntryAbility. Only use its own fresh temp directory.
       const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
-      const manifest = await authenticate(SIGNED_BETA_V1, 1000011);
+      const manifest = await authenticate(signedV1(), 1000011);
       const root = await fs.mkdtemp(context.cacheDir + '/a4-cache-XXXXXX');
-      const dir = root + '/reference-data/beta/v1/';
+      const dir = root + referenceChannel().cachePrefix;
       const object = dir + 'objects/' + manifest.object.sha256;
-      const index = encode(JSON.stringify({ envelope: SIGNED_BETA_V1, checkedAt: 0 }));
+      const index = encode(JSON.stringify({ envelope: signedV1(), checkedAt: 0 }));
       try {
         await seedRemodelV1(dir);
         const store = new RemodelStore(root, 1000011);
@@ -186,11 +206,11 @@ export default function referenceDataTest() {
 
     // Opt in only while the public channel serves the two-group r2 pilot.
     const params = abilityDelegatorRegistry.getArguments().parameters;
-    if (params['-s e7Pilot'] === '1' || params['e7Pilot'] === '1') {
+    if (referenceChannel().name === 'beta' && (params['-s e7Pilot'] === '1' || params['e7Pilot'] === '1')) {
       it('upgrades cached r1 to r2 and repairs only equipment on the public channel', 0, async () => {
         const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext();
         const root = await fs.mkdtemp(context.cacheDir + '/equipment-pilot-XXXXXX');
-        const dir = root + '/reference-data/beta/v1/';
+        const dir = root + referenceChannel().cachePrefix;
         try {
           await seedRemodelV1(dir);
           const remodel = new RemodelStore(root, 1000011);
