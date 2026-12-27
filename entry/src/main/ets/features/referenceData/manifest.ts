@@ -126,6 +126,7 @@ interface Payload {
   revision: number;
   expiresAt: string;
   groups: Groups;
+  avatarIndex?: Group;
 }
 
 export interface Channel {
@@ -158,6 +159,12 @@ export async function readChannel(envelope: string): Promise<Channel> {
   }
   if (selectedChannel.name === 'stable' && payload.groups.avatars !== undefined) {
     throw new Error('Unexpected Stable avatar index');
+  }
+  // The optional signed descriptor lives outside groups so older v1 clients
+  // keep accepting the same fourteen tables. Only the index is fetched at startup.
+  if (payload.avatarIndex !== undefined) {
+    if (payload.groups.avatars !== undefined) throw new Error('Duplicate avatar index');
+    payload.groups.avatars = payload.avatarIndex;
   }
   return {
     envelope, revision: payload.revision, digest: await sha256(bytes),

@@ -1,6 +1,6 @@
 # KanColleObserver v1.2.0
 
-构建号 `1000012` · 上一版 `v1.1.5` · [English](#english)
+2026-12-27 · 构建号 `1000012` · 上一版 `v1.1.5` · [English](#english)
 
 ## 单独更新游戏资料
 
@@ -8,7 +8,9 @@
 
 - 资料包括任务、远征、装备改修与分类、航线和战斗判定等。按页面提示重新打开相关面板或重启应用，让更新生效。
 - 「资源日志」新增「持有道具」，可查看当前账号的道具库存。
-- 设置按分区折叠。安装包移除随包头像、测试图片和调试页面，无头像时侧栏显示舰名。
+- 设置按分区折叠。开启资料自动更新后，侧栏只下载当前需要的舰娘头像，已缓存的图片可离线使用。没有可用头像时显示舰名。
+
+从 v1.1.4 升级还会获得航线预测、编成导出和资源日志，详见 [v1.1.5 更新说明](https://github.com/CsCesium/KantaiHomo/blob/v1.1.5/docs/releasenote/RELEASE_NOTES-1.1.5.md)。
 
 ## 安装与升级
 
@@ -16,12 +18,14 @@
 
 ## English
 
-Build `1000012` · Previous version `v1.1.5`
+December 27, 2026 · Build `1000012` · Previous version `v1.1.5`
 
 Open **Settings → 游戏资料更新** to see versions and sources for 14 datasets. Release builds check the Stable channel at startup by default and verify signatures and file hashes. You can disable automatic checks, check manually, or roll back and restore individual datasets. Verified local copies and bundled data work offline.
 
 - Updates cover quests, expeditions, equipment improvements and classification, routes, and combat rules. Reopen the relevant panel or restart the app when prompted.
 - Open **资源日志 → 持有道具** to view your current account’s item inventory.
-- Settings sections now collapse. The release package omits bundled portraits, test images, and debugging pages. The sidebar shows ship names when portraits are unavailable.
+- Settings sections now collapse. With automatic updates enabled, the sidebar downloads portraits on demand and reuses cached images offline. Ship names appear when portraits are unavailable.
+
+Upgrading from v1.1.4 also adds route prediction, fleet export and resource logs. See the [v1.1.5 notes](https://github.com/CsCesium/KantaiHomo/blob/v1.1.5/docs/releasenote/RELEASE_NOTES-1.1.5.md#english).
 
 Requires HarmonyOS 6.1 (API 23) or later. Sign the unsigned HAP before installing. Use the same signing identity as your current installation for an in-place upgrade. Release and debug builds keep separate data caches. The first launch of a release build checks for its own data.

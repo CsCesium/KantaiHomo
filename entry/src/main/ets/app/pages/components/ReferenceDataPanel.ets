@@ -57,7 +57,9 @@ export default struct ReferenceDataPanel {
   }
 
   private switchHint(group: GroupName): string {
-    if (group === 'avatars') return '没有可用头像时，侧栏会显示舰名。';
+    if (group === 'avatars') {
+      return this.automatic ? '侧栏按需下载头像，已缓存的图片可离线使用。' : '自动更新已关闭，仅使用缓存，缺少头像时显示舰名。';
+    }
     if (group === 'routes') return '重新打开航线页后切换，不影响已选地图。';
     if (group === 'expeditions') return '远征条件在重启应用后切换。';
     if (group === 'equipment') return '装备分类在重启应用后切换。';

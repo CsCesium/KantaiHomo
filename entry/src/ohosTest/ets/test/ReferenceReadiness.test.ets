@@ -80,7 +80,8 @@ async function verifyStableCache(root: string): Promise<void> {
   const revision = active.manifest.revision;
   const digest = active.manifest.digest;
   expect(revision > 0).assertTrue();
-  expect(Object.keys(active.manifest.groups).length).assertEqual(14);
+  const groups = Object.keys(active.manifest.groups).filter(name => name !== 'avatars');
+  expect(groups.length).assertEqual(14);
   await initial.verify(digest);
 
   // Reopen from disk before making any more network requests.

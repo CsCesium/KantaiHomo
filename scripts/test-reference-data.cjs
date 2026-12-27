@@ -2066,18 +2066,22 @@ async function verifyFullRollout(t, mode) {
     state.live = false;
     assert.equal(client.referenceFailed(), false);
     const record = (await restart().snapshot()).manifest;
-    assert.equal(record.revision, 5);
-    assert.deepEqual(Object.keys(record.groups).sort(), [...allGroups].sort());
+    if (mode === 'preview') assert.equal(record.revision, 5);
+    else assert(record.revision >= 5);
+    const hasIndex = !!record.groups.avatars;
+    assert.deepEqual(Object.keys(record.groups).sort(), [...allGroups, ...(hasIndex ? ['avatars'] : [])].sort());
+    if (hasIndex && requested === addedInR5) requested = [...requested, 'avatars'];
     const urls = requested.map(name => base + 'objects/sha256/' + Object.values(record.groups[name].objects)[0].sha256);
     assert.deepEqual([...state.requests].sort(), [manifestUrl, ...urls].sort());
     return record;
   }
   const active = await refresh(app, addedInR5);
+  const label = 'Beta r' + active.revision;
   const cold = openApp();
   await automaticCheck(cold);
   const info = await cold.referenceStatus();
-  for (const name of allGroups) assert.equal((name === 'remodel' ? info : info[name]).source, 'Beta r5', name);
-  assert.equal(info.avatars.source, '舰名');
+  for (const name of allGroups) assert.equal((name === 'remodel' ? info : info[name]).source, label, name);
+  assert.equal(info.avatars.source, active.groups.avatars ? label : '舰名');
   const quests = await cold.loadQuestTables();
   const license = fs.readFileSync(path.join(main, 'resources/rawfile/data/quest_goals.LICENSE.txt'), 'utf8');
   assert.equal(quests.license.replaceAll('\r\n', '\n'), license.replaceAll('\r\n', '\n'));
@@ -2090,24 +2094,24 @@ async function verifyFullRollout(t, mode) {
   assert(await cold.loadDamageScenarios());
   assert(await cold.loadRouteConfig());
 
-  await cold.rollbackReference(5, 0, 'quests');
+  await cold.rollbackReference(active.revision, 0, 'quests');
   const held = openApp();
   const heldInfo = await held.referenceStatus();
   assert.equal(heldInfo.quests.source, '随包');
-  assert.equal(heldInfo.routes.source, 'Beta r5');
-  await held.resumeReference(5, 'quests');
-  assert.equal((await openApp().referenceStatus()).quests.source, 'Beta r5');
-  assert.equal(state.requests.length, 8, 'reopening and changing local selections must not download');
+  assert.equal(heldInfo.routes.source, label);
+  await held.resumeReference(active.revision, 'quests');
+  assert.equal((await openApp().referenceStatus()).quests.source, label);
+  assert.equal(state.requests.length, active.groups.avatars ? 9 : 8, 'reopening and changing local selections must not download');
 
   const hash = active.groups.routes.objects.atlas.sha256;
   fs.writeFileSync(path.join(dir, 'routes/objects', hash), 'truncated');
   const damaged = openApp();
   const status = await damaged.referenceStatus();
-  assert.equal(status.routes.meta.pendingRevision, 5);
+  assert.equal(status.routes.meta.pendingRevision, active.revision);
   assert.equal(status.routes.source, '随包');
-  assert.equal(status.quests.source, 'Beta r5');
+  assert.equal(status.quests.source, label);
   await refresh(damaged, ['routes']);
-  assert.equal((await openApp().referenceStatus()).routes.source, 'Beta r5');
+  assert.equal((await openApp().referenceStatus()).routes.source, label);
 }
 
 if (process.env.KH_RESOURCE_REPO) {
@@ -3313,9 +3317,75 @@ test('release trusts only Stable, keeps a separate cache and respects an existin
   assert.equal((await s.openApp().referenceStatus()).source, 'Stable r1');
 });
 
+test('release installs a signed portrait extension without changing v1 table layout', async t => {
+  const { state, manifest, ui, avatars } = harness(t, false, false);
+  const image = avatarSample(1, [1, 254]);
+  const avatarIndex = Buffer.from(JSON.stringify({ schema: 1, version: 1, images: [image] }));
+  const avatarHash = sha(avatarIndex);
+  const release = makeRelease(2, 0, payload => {
+    payload.channel = 'stable';
+    payload.avatarIndex = { schema: 1, requires: ['avatars.v1'], minVersionCode: version, sourceVersion: '1',
+      objects: { index: { bytes: avatarIndex.length, sha256: avatarHash } } };
+  });
+  const envelope = JSON.parse(release.envelope);
+  envelope.keyId = manifest.referenceChannel().keyId;
+  const original = JSON.parse(Buffer.from(envelope.payloadBase64, 'base64'));
+  assert.equal(original.groups.avatars, undefined);
+  state.release = { ...release, envelope: Buffer.from(JSON.stringify(envelope)), avatarIndex, avatarHash };
+  const hits = imageServer(state, 1);
+  await automaticCheck(ui);
+  assert.equal((await avatars().snapshot()).manifest.revision, 2);
+  assert.deepEqual(hits(), []);
+  let received = '';
+  const stop = ui.watchAvatar(254, url => { received = url; });
+  await waitForAvatar(() => received);
+  stop();
+  assert.equal(hits().length, 1);
+  original.avatarIndex.objects.index.sha256 = '0'.repeat(64);
+  envelope.payloadBase64 = Buffer.from(JSON.stringify(original)).toString('base64');
+  await assert.rejects(manifest.readChannel(JSON.stringify(envelope)), /signature/);
+});
+
+async function verifyPublicPortraits(client, network, label) {
+  const { state, ui, avatars, openApp, policy } = client;
+  const active = (await avatars().snapshot()).data;
+  const info = await ui.referenceStatus();
+  assert.equal(info.avatars.source, label);
+  assert.equal(info.avatars.count, active.images.reduce((n, image) => n + image.ids.length, 0));
+  assert.equal(info.avatarUsage.files, 0);
+  const image = active.images.find(image => image.ids.length > 1) ?? active.images[0];
+  const before = state.requests.length;
+  Object.assign(state, network);
+  const badge = sidebarBadge(ui.watchAvatar, policy);
+  badge.ship = { masterId: image.ids[0] };
+  badge.onAvatarVisibility(true);
+  let alias = '';
+  const stop = ui.watchAvatar(image.ids.at(-1), url => { alias = url; });
+  await waitForAvatar(() => badge.shouldShowAvatarImage && alias);
+  assert.equal(alias, badge.avatarUrl);
+  const bytes = fs.readFileSync(require('node:url').fileURLToPath(alias));
+  assert.equal(sha(bytes), image.sha256);
+  assert.equal(bytes.length, image.bytes);
+  stop();
+  badge.aboutToDisappear();
+  state.loopback = null;
+  state.live = false;
+  const offline = openApp();
+  await automaticCheck(offline);
+  let restored = '';
+  const detach = offline.watchAvatar(image.ids[0], url => { restored = url; });
+  await waitForAvatar(() => restored);
+  assert.equal(restored, alias);
+  detach();
+  assert.deepEqual(state.requests.slice(before), [base + 'objects/sha256/' + image.sha256]);
+  console.log('Verified portraits on ' + label, info.avatars.count, 'IDs,', active.images.length,
+    'distinct images, one visible PNG fetched, offline reuse passed');
+}
+
 if (process.env.KH_STABLE_SITE || process.env.KH_VERIFY_LIVE_STABLE === '1') {
   test('Stable signed HTTPS installs all 14 datasets, rolls back offline and repairs only damaged routes', async t => {
-    const { state, ui, openApp, restart, dir, manifest } = harness(t, false, false);
+    const client = harness(t, false, false);
+    const { state, ui, openApp, restart, dir, manifest } = client;
     state.realKey = true;
     let network = { live: true };
     if (process.env.KH_STABLE_SITE) {
@@ -3331,8 +3401,9 @@ if (process.env.KH_STABLE_SITE || process.env.KH_VERIFY_LIVE_STABLE === '1') {
     const active = (await restart().snapshot()).manifest;
     const revision = active.revision;
     const label = 'Stable r' + revision;
-    assert.deepEqual(Object.keys(active.groups).sort(), [...allGroups].sort());
-    const objects = allGroups.map(name => Object.values(active.groups[name].objects)[0]);
+    const required = [...allGroups, 'avatars'];
+    assert.deepEqual(Object.keys(active.groups).sort(), required.sort());
+    const objects = required.map(name => Object.values(active.groups[name].objects)[0]);
     const urls = objects.map(o => base + 'objects/sha256/' + o.sha256);
     assert.deepEqual([...state.requests].sort(), [manifest.referenceChannel().manifestUrl, ...urls].sort());
     state.live = false;
@@ -3345,7 +3416,7 @@ if (process.env.KH_STABLE_SITE || process.env.KH_VERIFY_LIVE_STABLE === '1') {
       assert.equal(group.source, label, name);
       assert(group.count > 0, name);
     }
-    assert.equal(info.avatars.source, '舰名');
+    assert.equal(info.avatars.source, label);
     await cold.rollbackReference(revision, 0, 'quests');
     const held = openApp();
     const status = await held.referenceStatus();
@@ -3353,7 +3424,7 @@ if (process.env.KH_STABLE_SITE || process.env.KH_VERIFY_LIVE_STABLE === '1') {
     assert.equal(status.routes.source, label);
     await held.resumeReference(revision, 'quests');
     assert.equal((await openApp().referenceStatus()).quests.source, label);
-    assert.equal(state.requests.length, allGroups.length + 1);
+    assert.equal(state.requests.length, required.length + 1);
     const hash = active.groups.routes.objects.atlas.sha256;
     fs.writeFileSync(path.join(dir, 'routes/objects', hash), 'bad');
     const damaged = openApp();
@@ -3363,21 +3434,24 @@ if (process.env.KH_STABLE_SITE || process.env.KH_VERIFY_LIVE_STABLE === '1') {
     await damaged.checkReferenceNow();
     assert.deepEqual(state.requests, [manifest.referenceChannel().manifestUrl, base + 'objects/sha256/' + hash]);
     assert.equal((await openApp().referenceStatus()).routes.source, label);
+    await verifyPublicPortraits(client, network, label);
     console.log('Verified ' + label, objects.length, 'groups,', objects.reduce((n, o) => n + o.bytes, 0), 'bytes');
   });
 }
 
 if (process.env.KH_VERIFY_LIVE_BETA === '1') {
   test('live Pages manifest and all reference groups activate on a fresh lite install', async t => {
-    const { state, ui, restart, openApp } = harness(t, false);
+    const client = harness(t, false);
+    const { state, ui, restart, openApp } = client;
     state.realKey = state.live = true;
     await ui.checkReferenceNow();
     state.live = false;
     assert.equal(ui.referenceFailed(), false);
     const { manifest: active } = await restart().snapshot();
-    assert(active.revision >= 5);
-    assert.deepEqual(Object.keys(active.groups).sort(), [...allGroups].sort());
-    const objects = allGroups.map(name => Object.values(active.groups[name].objects)[0]);
+    assert(active.revision >= 6);
+    const required = [...allGroups, 'avatars'];
+    assert.deepEqual(Object.keys(active.groups).sort(), required.sort());
+    const objects = required.map(name => Object.values(active.groups[name].objects)[0]);
     const urls = objects.map(object => base + 'objects/sha256/' + object.sha256);
     assert.deepEqual([...state.requests].sort(), [manifestUrl, ...urls].sort());
 
@@ -3390,8 +3464,9 @@ if (process.env.KH_VERIFY_LIVE_BETA === '1') {
       assert.equal(group.source, 'Beta r' + active.revision, name);
       assert(group.count > 0, name);
     }
-    assert.equal(info.avatars.source, '舰名');
-    assert.equal(state.requests.length, allGroups.length + 1);
+    assert.equal(info.avatars.source, 'Beta r' + active.revision);
+    assert.equal(state.requests.length, required.length + 1);
+    await verifyPublicPortraits(client, { live: true }, 'Beta r' + active.revision);
     console.log('Verified beta r' + active.revision, objects.length, 'groups,',
       objects.reduce((total, object) => total + object.bytes, 0), 'bytes');
   });

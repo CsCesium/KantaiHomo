@@ -48,7 +48,7 @@
 <summary><strong>Settings and data notes</strong></summary>
 
 - **Game data.** Release builds check Stable at startup by default. In Settings, you can disable automatic updates, check versions, roll back, or restore 14 datasets, including quests, expeditions, equipment, and routes. Reopen the relevant page or restart the app as indicated. Verified cached data and bundled tables work offline.
-- **Sidebar portraits.** The default package omits ship portraits. The sidebar shows ship names when images are unavailable.
+- **Sidebar portraits.** Startup checks include a portrait index. When automatic updates are enabled, the sidebar downloads visible portraits on demand and stores each distinct image once. With updates off, it uses cached portraits or shows ship names.
 - **Navigation.** F5, Ctrl+R, and mouse back and forward buttons are blocked by default. Use the toolbar to refresh or disable shortcut blocking under Settings → Interface. Reopen the game to apply some web settings.
 - **Sign-in and cache.** Configure DMM autofill, saved sessions, the home page, and the user agent. Temporary connection failures at game entry trigger retries after 2, 5, and 10 seconds. You can stop retries and manage image and optional audio caches.
 - **Local records.** Local counters are stored per account. `≈` marks an estimate. 🆗 indicates that a local fleet or equipment check passed. The game determines completion. Sortie balances require inventory snapshots at departure and return.
