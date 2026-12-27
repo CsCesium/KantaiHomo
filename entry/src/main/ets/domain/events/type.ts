@@ -3,6 +3,7 @@ export type EventType =
   // Session
   | 'SESSION_BIND'
   //start
+  |  'EQUIPMENT_TABLES'
   |  'SHIP_MASTER_CATALOG'
   |  'SLOTITEM_MASTER_CATALOG'
   |  'MISSION_MASTER_CATALOG'

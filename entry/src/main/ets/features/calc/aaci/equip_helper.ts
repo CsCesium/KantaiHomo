@@ -2,7 +2,7 @@
  * AACI Equipment Classification Helpers
  */
 
-import { SlotItemEquipType, SlotItemIconId, SlotItemMaster } from "../../../domain/models";
+import { SlotItemEquipType, SlotItemIconId, SlotItemMaster } from "../../../domain/models/struct/slotitem";
 
 // ==================== Equipment Category ====================
 /**

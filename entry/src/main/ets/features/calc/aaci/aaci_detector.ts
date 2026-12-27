@@ -1,4 +1,4 @@
-import { SlotItemMaster } from "../../../domain/models";
+import { SlotItemMaster } from "../../../domain/models/struct/slotitem";
 import { aaciShipsReady, inAaciGroup } from "./shipIndex";
 import { AaciShipRestriction, AaciTypeId, AaciTypeInfo, aaciParametersReady, getAaciInfo } from "./aaci_types";
 import {

@@ -6,7 +6,7 @@
  * Reference: https://wikiwiki.jp/kancolle/航空戦
  */
 
-import { SlotItemEquipType, SlotItemMaster } from '../../../domain/models';
+import { SlotItemEquipType, SlotItemMaster } from '../../../domain/models/struct/slotitem';
 
 // ==================== Constants ====================
 

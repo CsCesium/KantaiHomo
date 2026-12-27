@@ -7,7 +7,7 @@
  * Reference: https://wikiwiki.jp/kancolle/基地航空隊
  */
 
-import { SlotItemEquipType, SlotItemMaster } from '../../../domain/models';
+import { SlotItemEquipType, SlotItemMaster } from '../../../domain/models/struct/slotitem';
 import {
   FIGHTER_POWER_EQUIP_TYPES,
   isAswAircraft,

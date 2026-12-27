@@ -208,8 +208,26 @@ export interface ApiStart2DataRaw {
   api_mst_maparea?: ApiMstMapareaRaw[];
   api_mst_bgm?: ApiMstBgmRaw[];
   api_mst_equip_exslot?: number[];
-  api_mst_equip_exslot_ship?: Array<{
-    api_slotitem_id: number;
-    api_ship_ids: number[];
-  }>;
+  api_mst_equip_exslot_ship?: ExtraSlotRule[] | Record<string, ExtraSlotRule>;
+  api_mst_equip_ship?: Record<string, ShipEquipRule>;
+  api_mst_equip_limit_exslot?: Record<string, number[]>;
+}
+
+export interface ExtraSlotRule {
+  api_slotitem_id?: number;
+  api_ship_ids?: number[] | Record<string, number>;
+  api_stypes?: number[] | Record<string, number>;
+  api_ctypes?: number[] | Record<string, number>;
+}
+export interface ShipEquipRule {
+  api_ship_id?: number;
+  api_equip_type?: Record<string, number[] | null | number | boolean>;
+}
+export interface EquipmentTables {
+  capacities: Record<string, number[]>;
+  classes: Record<string, Record<string, number>>;
+  ships?: Record<string, ShipEquipRule>;
+  extra?: number[];
+  extraShips?: ExtraSlotRule[] | Record<string, ExtraSlotRule>;
+  excluded?: Record<string, number[]>;
 }

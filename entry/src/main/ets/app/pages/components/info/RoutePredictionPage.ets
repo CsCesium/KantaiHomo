@@ -6,12 +6,13 @@ import { RouteFleet } from '../../../../features/routePrediction/fleet';
 import { Encounter, Prediction, PredictedNode, PredictedEdge, RouteAtlas, RouteMap,
   SortiePath } from '../../../../features/routePrediction/model';
 import { fleetNames, nodeIcon, nodeType, probabilityText, stageFor } from '../../../../features/routePrediction/display';
-import { predictRoute } from '../../../../features/routePrediction/predict';
+import { predictRoute, stageChoices } from '../../../../features/routePrediction/predict';
 import { branchGuide } from '../../../../features/routePrediction/rules/guide';
 import { getActiveUserKey } from '../../../../infra/storage/db';
 import { kvGetString, kvSet } from '../../../../infra/storage/kv';
 import { areaName } from './sortieLogModel';
 import RouteChart from './RouteChart';
+import AirSimulationPanel from './AirSimulationPanel';
 
 const ACCENT = '#62E1E8';
 const GOLD = '#FFD37A';
@@ -27,6 +28,9 @@ let pendingMapSave: Promise<void> = Promise.resolve();
 @ComponentV2
 export default struct RoutePredictionPage {
   @Event onClose: () => void;
+  @Local private simulation: boolean = false;
+  @Local private initialPath: string[] = [];
+  private pinnedStage: boolean = false;
   @Local private wide: boolean = false;
   @Local private error: string = '';
   @Local private area: number = 1;
@@ -52,8 +56,10 @@ export default struct RoutePredictionPage {
     this.unsubscribe = subscribeGameState((change) => {
       if (change === 'ships' || change === 'decks' || change === 'admiral' || change === 'all') {
         void this.refresh();
-      } else if (change === 'mapinfo' && this.current) {
-        this.openMap(this.current);
+      } else if (change === 'mapinfo' && this.current && !this.pinnedStage && !this.simulation) {
+        const gauge = getMapGauges().find(g => g.mapId === Number(this.current?.id.replace('-', '')));
+        const stage = stageFor(this.current, gauge);
+        if (stage !== this.stage) this.setStage(stage);
       }
     });
     void this.load();
@@ -102,6 +108,8 @@ export default struct RoutePredictionPage {
   }
 
   private openMap(map: RouteMap): void {
+    this.pinnedStage = false;
+    if (this.current?.id !== map.id) this.choices.clear();
     this.current = map;
     this.area = Number(map.id[0]);
     const gauge = getMapGauges().find(g => g.mapId === Number(map.id.replace('-', '')));
@@ -110,7 +118,7 @@ export default struct RoutePredictionPage {
 
   private setStage(stage: number): void {
     this.stage = stage;
-    this.choices.clear();
+    if (this.current) this.choices = stageChoices(this.current, stage, this.choices);
     this.recalculate('');
   }
 
@@ -152,6 +160,11 @@ export default struct RoutePredictionPage {
     Row({ space: 8 }) {
       Text('航线预测').fontSize(17).fontWeight(FontWeight.Bold).fontColor(MAIN).layoutWeight(1)
       if (this.current) {
+        Button(this.simulation ? '返回 '+this.current.id : '制空模拟').fontSize(13).height(32)
+          .backgroundColor('#1C4052').fontColor(ACCENT).margin({right:6})
+          .onClick(()=>{this.initialPath=[]; this.simulation=!this.simulation;})
+      }
+      if (this.current && !this.simulation) {
         Select(SEAS.map((id: number): SelectOption => ({ value: areaName(id) })))
           .selected(this.area - 1).value(areaName(this.area)).font({ size: 14 }).fontColor(ACCENT)
           .backgroundColor('#1C3241')
@@ -183,7 +196,7 @@ export default struct RoutePredictionPage {
           Text(label).fontSize(13).fontColor(index + 1 === this.stage ? ACCENT : MUTED)
             .backgroundColor(index + 1 === this.stage ? '#204251' : SURFACE)
             .textAlign(TextAlign.Center).borderRadius(6).height(30).layoutWeight(1)
-            .onClick(() => this.setStage(index + 1))
+            .onClick(() => { this.pinnedStage = true; this.setStage(index + 1); })
         }, (label: string, index: number) => label + index)
       }.width('100%')
     }
@@ -338,6 +351,10 @@ export default struct RoutePredictionPage {
             Text(p.nodes.join(' → ') + (p.pending ? '  ·  待选' : '')).fontSize(13).fontColor(MAIN)
               .lineHeight(20).layoutWeight(1)
             Text(probabilityText(p.probability)).fontSize(13).fontColor(p.pending ? GOLD : ACCENT)
+            if (!p.pending && !this.combined) {
+              Button('制空').fontSize(12).height(30).backgroundColor('#204251').fontColor(ACCENT)
+                .onClick(()=>{this.initialPath=p.nodes.slice();this.simulation=true;})
+            }
           }.width('100%').onClick(() => this.select(p.nodes[p.nodes.length - 1]))
         }, (p: SortiePath) => p.nodes.join('-') + '/' + String(p.probability) + '/' + String(p.pending))
         Text('常规海域社区带路规则估算，假定持续进击。未知表示路线可能成立，概率未确定。')
@@ -354,6 +371,11 @@ export default struct RoutePredictionPage {
         Button('重试').onClick(() => { void this.load(); })
       } else if (!this.current) {
         LoadingProgress().width(36).height(36).color(ACCENT).margin(24)
+      } else if (this.simulation) {
+        AirSimulationPanel({ map:this.current, stage:this.stage, pinned:this.pinnedStage, initial:this.initialPath,
+          source:(this.atlas?.source ?? '')+' '+(this.atlas?.start ?? '')+' – '+(this.atlas?.end ?? ''),
+          turns:this.choices, names:this.atlas?.names ?? {}, server:this.server, wide:this.wide })
+          .width('100%').layoutWeight(1)
       } else if (this.wide) {
         Row({ space: 10 }) {
           Scroll() {

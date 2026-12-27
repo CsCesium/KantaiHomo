@@ -10,6 +10,8 @@ export interface Encounter {
 export type EnemyHqBand = '1-99' | '100-119' | '120';
 
 export interface EnemyEncounterScope {
+  difficulties?: string[];
+  phases?: string[];
   incomingEdges?: number[];
   stages?: number[];
   hqBands?: EnemyHqBand[];
@@ -37,6 +39,12 @@ export interface RouteMap {
   breakpoints: number[];
   nodes: RouteNode[];
   edges: RouteEdge[];
+}
+
+/** A stage breakpoint is the first edge that is still locked. */
+export function stageEdges(map: RouteMap, stage: number): RouteEdge[] {
+  const limit = map.breakpoints[stage - 1] ?? Infinity;
+  return map.edges.filter(edge => edge.id < limit);
 }
 
 export interface RouteAtlas {

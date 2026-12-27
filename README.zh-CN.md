@@ -72,6 +72,8 @@ hvigorw --mode module -p product=default -p module=entry@default -p buildMode=re
 
 生成的 HAP 位于 `entry/build/default/outputs/default/`，包名为 `io.github.cesium.kchomo`。调试构建时将 `BUILD_MODE` 和 `buildMode` 都改为 `debug`。
 
+在「航线预测」选路后，可用[航路制空模拟器](docs/air-simulation/tasks.md)对比实装与虚拟换装。开发环境中安装 TypeScript 后，运行 `node scripts/test-air-simulation.cjs` 可复跑制空回归测试。
+
 ## 数据来源与致谢
 
 - **任务**　425 个任务定义来自 [poi](https://github.com/poooi/poi) 的 `assets/data/fcd/questgoal.json`（快照 `2026/09/15/02`），计数与进度校准也参考了 poi。随包附有 [MIT 许可与版权声明](entry/src/main/resources/rawfile/data/quest_goals.LICENSE.txt)。国籍映射参考 [ElectronicObserver 的舰型定义](https://github.com/ElectronicObserverEN/ElectronicObserver/blob/master/ElectronicObserver.Core/Types/ShipClass.cs)，编成条件由用户提供。

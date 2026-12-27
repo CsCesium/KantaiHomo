@@ -9,6 +9,7 @@ export interface MapGaugeRaw {
   /** 1 = 击破次数, 2 = HP, 3 = TP, null = no gauge */
   gaugeType: number | null;
   gaugeNum: number;
+  difficulty?: string;
   hpNow: number | null;
   hpMax: number | null;
   requiredDefeats: number | null;

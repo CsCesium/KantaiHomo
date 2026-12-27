@@ -1,3 +1,4 @@
+import { setEquipmentTables } from '../../airSimulation/inventory';
 import { AnyStart2Evt } from '../../../domain/events/start2';
 import { ApiMstMissionRaw, ApiMstShipRaw, ApiMstSlotitemRaw, ApiMstUseitemRaw } from '../../../domain/models/api/start2';
 import { ApiMstSlotItemRaw } from '../../../domain/models/api/mst_slotitem';
@@ -132,6 +133,9 @@ class Start2Handler implements Handler {
     const ts = ev.timestamp ?? Date.now();
 
     switch (e.type) {
+      case 'EQUIPMENT_TABLES':
+        setEquipmentTables(e.payload);
+        break;
       case 'SHIP_MASTER_CATALOG':
         await this.handleShipMaster(e.payload, ts, deps);
         break;
@@ -274,6 +278,7 @@ class Start2Handler implements Handler {
 }
 
 const handler = new Start2Handler();
+registerHandler('EQUIPMENT_TABLES', handler);
 registerHandler('SHIP_MASTER_CATALOG', handler);
 registerHandler('SLOTITEM_MASTER_CATALOG', handler);
 registerHandler('MISSION_MASTER_CATALOG', handler);

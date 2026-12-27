@@ -290,6 +290,7 @@ export interface MapGaugeSnapshot {
   gaugeType: number | null;
   /** 血量条序号（同一地图多条血量时使用） */
   gaugeNum: number;
+  difficulty?: string;
   /** 当前血量（无血量条时为 null） */
   hpNow: number | null;
   /** 最大血量（无血量条时为 null） */

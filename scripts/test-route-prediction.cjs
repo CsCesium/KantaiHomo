@@ -20,7 +20,7 @@ function load(name, cache = modules) {
 }
 
 const routes = path.join(root, 'ets/features/routePrediction');
-const { predictRoute } = load(path.join(routes, 'predict'));
+const { predictRoute, stageChoices } = load(path.join(routes, 'predict'));
 const { branchGuide } = load(path.join(routes, 'rules/guide'));
 const { RouteFleet } = load(path.join(routes, 'fleet'));
 const { ShipType } = load(path.join(root, 'ets/domain/models/enums/ship_type'));
@@ -361,7 +361,7 @@ function overlayHost(overrides = {}) {
   const definition = source.slice(source.indexOf('let pendingMapSave'), source.indexOf('@Builder private Header'))
     .replace('@ComponentV2', '').replace('export default struct', 'class').replace(/@(Event|Local) /g, '') + '}';
   const js = ts.transpileModule(definition, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-  const data = { ...load(path.join(routes, 'display')), predictRoute, branchGuide,
+  const data = { ...load(path.join(routes, 'display')), predictRoute, stageChoices, branchGuide,
     loadRoutes: async () => structuredClone(atlas),
     loadLoSBranches: async () => true,
     loadRouteConfig: async () => true,
@@ -513,6 +513,15 @@ test('the overlay follows a fleet change, supports manual branches, and resets c
   update('ships');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(page.outgoing.find(e => e.to === 'T').probability, 1);
+  // S-03: changing stages on the same map preserves the still available F choice.
+  page.openMap(map('7-5'));
+  page.setStage(1);
+  page.select('F');
+  page.choose(page.outgoing.find(e => e.to === 'G'));
+  assert.ok(!page.pending.includes('F'));
+  page.setStage(2);
+  assert.ok(!page.pending.includes('F'));
+  assert.equal(page.prediction.edges.find(e => e.from === 'F' && e.to === 'G').probability, 1);
   page.openMap(map('5-6'));
   assert.equal(page.stage, 4);
   page.openMap(map('4-5'));

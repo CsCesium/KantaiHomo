@@ -28,6 +28,16 @@ export function parseStart2(dump: ApiDump): AnyStart2Evt[] | null {
   if (!data) return [];
 
   const out: AnyStart2Evt[] = [];
+  if (Array.isArray(data.api_mst_ship) && data.api_mst_ship.length) {
+    const capacities: Record<string, number[]> = {};
+    const classes: Record<string, Record<string, number>> = {};
+    for (const s of data.api_mst_ship) if (Array.isArray(s.api_maxeq)) capacities[s.api_id] = s.api_maxeq;
+    for (const t of data.api_mst_stype ?? []) if (t.api_equip_type) classes[t.api_id] = t.api_equip_type;
+    out.push(mkEvt(ctx, 'EQUIPMENT_TABLES', ['equip-tables', ctx.ts], {
+      capacities, classes, extra: data.api_mst_equip_exslot, ships: data.api_mst_equip_ship,
+      extraShips: data.api_mst_equip_exslot_ship, excluded: data.api_mst_equip_limit_exslot,
+    }));
+  }
 
   if (Array.isArray(data.api_mst_ship) && data.api_mst_ship.length > 0) {
     out.push(

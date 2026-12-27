@@ -72,6 +72,8 @@ hvigorw --mode module -p product=default -p module=entry@default -p buildMode=re
 
 The HAP is written to `entry/build/default/outputs/default/` with bundle ID `io.github.cesium.kchomo`. For a debug build, set both `BUILD_MODE` and `buildMode` to `debug`.
 
+The [route air simulator](docs/air-simulation/tasks.md) runs on the selected route and compares the current fleet with a virtual loadout. Run `node scripts/test-air-simulation.cjs` with TypeScript available to check the simulation.
+
 ## Data sources and acknowledgements
 
 - **Quests.** The 425 definitions come from [poi](https://github.com/poooi/poi)’s `assets/data/fcd/questgoal.json`, snapshot `2026/09/15/02`. Counting and progress reconciliation also draw on poi. The app includes the [MIT license and copyright notice](entry/src/main/resources/rawfile/data/quest_goals.LICENSE.txt). Nationality mappings reference [ElectronicObserver’s ship classes](https://github.com/ElectronicObserverEN/ElectronicObserver/blob/master/ElectronicObserver.Core/Types/ShipClass.cs). Users contributed formation requirements.

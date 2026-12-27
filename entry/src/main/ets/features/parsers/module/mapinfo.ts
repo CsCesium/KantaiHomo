@@ -11,6 +11,14 @@ const RULES: EndpointRule[] = [
   { endpoint: '/api_req_map/select_eventmap_rank', match: (url: string) => url.includes('/api_req_map/select_eventmap_rank') },
 ];
 
+const EVENT_RANKS = ['丁', '丙', '乙', '甲'];
+
+function applyDifficulty(gauge: MapGaugeRaw, raw: unknown): void {
+  if (typeof raw === 'number' || typeof raw === 'string') {
+    if (/^[1-4]$/.test(String(raw))) gauge.difficulty = EVENT_RANKS[Number(raw) - 1];
+  }
+}
+
 function parseMapInfoData(ctx: ParserCtx): MapInfoUpdateEvent[] | null {
   const js = parseSvdata<Record<string, unknown>>(ctx.responseText);
   const mapInfoArr = (js?.api_data as Record<string, unknown>)?.api_map_info;
@@ -63,7 +71,9 @@ function parseMapInfoData(ctx: ParserCtx): MapInfoUpdateEvent[] | null {
       (requiredDefeats !== null && requiredDefeats > 0) || defeatCount > 0;
     const isUnselectedEventGauge = !!eventmap && placeholderHp;
     if ((gaugeType !== null && !isUnselectedEventGauge) || hasGaugeProgress) {
-      gauges.push({ mapId, cleared, defeatCount, gaugeType, gaugeNum, hpNow, hpMax, requiredDefeats });
+      const gauge: MapGaugeRaw = { mapId, cleared, defeatCount, gaugeType, gaugeNum, hpNow, hpMax, requiredDefeats };
+      applyDifficulty(gauge, eventmap?.api_selected_rank);
+      gauges.push(gauge);
     }
   }
 
@@ -117,6 +127,7 @@ function parseSelectedEventMapRank(ctx: ParserCtx): MapInfoUpdateEvent[] | null 
     hpMax,
     requiredDefeats: null,
   };
+  applyDifficulty(gauge, params.get('api_rank'));
   return [mkEvt(ctx, 'MAP_INFO_UPDATE', ['maprank', gauge.mapId, gauge.gaugeNum, ctx.ts], [gauge]) as MapInfoUpdateEvent];
 }
 

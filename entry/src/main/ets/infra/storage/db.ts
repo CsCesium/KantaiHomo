@@ -1,4 +1,5 @@
 //src/main/ets/infra/store/db.ts
+import { sanitizeUserKey } from './userKey';
 import relationalStore from '@ohos.data.relationalStore';
 import {getAppContext}from '../appContext'
 import { migrations, type Migration } from './migrations';
@@ -19,11 +20,6 @@ let openingPromise: Promise<RdbStore> | null = null; // initialization lock
 let activeKeyLoaded = false;
 
 //helpers
-function sanitizeUserKey(userKey: string): string {
-  const s = (userKey ?? '').trim().replace(/[^0-9a-zA-Z_-]/g, '_');
-  return s.length > 0 ? s.slice(0, 64) : 'default';
-}
-
 function dbNameForUser(userKey: string): string {
   const k = sanitizeUserKey(userKey);
   return `${DB_PREFIX}_${k}.db`;

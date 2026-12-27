@@ -1,0 +1,30 @@
+{
+  "revision": 5, "minEngine": 1,
+  "manifest": {
+    "schemaVersion": 1, "generatedAt": "2026-01-01T00:00:00Z",
+    "maps": [{
+      "mapId": "90-1", "family": "event", "area": 90, "no": 1,
+      "campaignId": "local-demo", "difficulty": "甲", "dataVersion": "5",
+      "source": "synthetic", "topologyFile": "sample", "ruleModule": "conditions",
+      "origins":["1"], "stages":[
+        {"id":"transport","label":"运输","order":1,"gauge":1,"breakpoint":3},
+        {"id":"boss","label":"战力","order":2,"gauge":2}
+      ]
+    }]
+  },
+  "catalog": {"schema":1,"source":"synthetic","ships":{
+    "9999":{"weight":12,"fleet":6,"estimated":false,"planes":[{"aa":5,"count":12,"type":6}]}
+  },"radii":{"90-1":{"A":2,"B":6,"C":5}}},
+  "graphs":{"sample":{
+    "id":"90-1","x":0,"y":0,"breakpoints":[3],
+    "nodes":[
+      {"id":"1","x":100,"y":300,"type":0,"enemies":[]},
+      {"id":"A","x":410,"y":300,"type":4,"enemies":[{"formation":1,"count":120,"main":[9999],"escort":[]}]},
+      {"id":"B","x":950,"y":500,"type":5,"enemies":[{"formation":3,"count":80,"main":[9999],"escort":[],"scope":{"difficulties":["甲"],"stages":[2],"phases":["斩杀"]}}]},
+      {"id":"C","x":950,"y":100,"type":5,"enemies":[{"formation":3,"count":80,"main":[9999],"escort":[]}]}
+    ],
+    "edges":[{"id":1,"from":"","to":"1"},{"id":2,"from":"1","to":"A"},{"id":3,"from":"A","to":"B"},{"id":4,"from":"A","to":"C"}]
+  }},
+  "rules":{"sample":[{"at":"A","minRadar":1,"to":"B"},{"at":"A","to":"C"}]},
+  "names":{"9999":"测试舰"}
+}

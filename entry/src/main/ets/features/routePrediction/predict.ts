@@ -1,6 +1,6 @@
 import { RouteFleet } from './fleet';
 import { Decision, go, unknown } from './decision';
-import { Prediction, PredictedEdge, PredictedNode, RouteMap, SortiePath } from './model';
+import { Prediction, PredictedEdge, PredictedNode, RouteMap, SortiePath, stageEdges } from './model';
 import { home } from './rules/home';
 import { islands } from './rules/islands';
 import { north } from './rules/north';
@@ -67,10 +67,21 @@ function mergeBranches(branches: Branch[]): Reach {
   return merged;
 }
 
+export type RouteRule = (id: string, fleet: RouteFleet, path: string[], stage: number) => Decision | undefined;
+
+/** Keep player choices only for edges that are open in this stage of the same map. */
+export function stageChoices(map: RouteMap, stage: number, choices: Map<string, string>): Map<string, string> {
+  const kept = new Map<string, string>();
+  if (!choices.size) return kept;
+  for (const edge of stageEdges(map, stage)) {
+    if (choices.get(edge.from) === edge.to) kept.set(edge.from, edge.to);
+  }
+  return kept;
+}
+
 export function predictRoute(map: RouteMap, fleet: RouteFleet | null,
-  choices: Map<string, string> = new Map(), stage: number = 1): Prediction {
-  const limit = map.breakpoints[stage - 1] ?? Infinity;
-  const edges: PredictedEdge[] = map.edges.filter(e => e.id < limit).map(e => ({ ...e, probability: 0 }));
+  choices: Map<string, string> = new Map(), stage: number = 1, rule?: RouteRule): Prediction {
+  const edges: PredictedEdge[] = stageEdges(map, stage).map(e => ({ ...e, probability: 0 }));
   const visible = new Set(edges.map(e => e.to));
   const nodes: PredictedNode[] = map.nodes.filter(n => visible.has(n.id))
     .map(n => ({ ...n, probability: 0, reasons: [] }));
@@ -103,7 +114,7 @@ export function predictRoute(map: RouteMap, fleet: RouteFleet | null,
     } else if (chosen) {
       decision = go(chosen.to, '能动分歧，已选择 ' + chosen.to);
     } else {
-      decision = decide(map.id, id, active, path, stage) ??
+      decision = (rule ? rule(id, active, path, stage) : decide(map.id, id, active, path, stage)) ??
         unknown('暂无带路规则', ...outgoing.map(e => e.to));
     }
 
