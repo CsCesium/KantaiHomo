@@ -7,6 +7,7 @@
 /entry/.gitignore export-ignore
 /dist export-ignore
 /scripts export-ignore
+/docs/air-simulation/** export-ignore
 /package.json export-ignore
 /package-lock.json export-ignore
 /code-linter.json5 export-ignore

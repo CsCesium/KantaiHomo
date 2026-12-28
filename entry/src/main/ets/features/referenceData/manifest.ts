@@ -87,7 +87,7 @@ interface SignedEnvelope {
   signatureBase64: string;
 }
 
-interface ObjectInfo {
+export interface ObjectInfo {
   bytes: number;
   sha256: string;
 }
@@ -99,6 +99,7 @@ interface Group {
   sourceDate?: string;
   sourceVersion?: string;
   topology?: string;
+  airFactors?: ObjectInfo;
   objects: Record<string, ObjectInfo>;
 }
 
@@ -140,6 +141,7 @@ export interface Channel {
 export interface Manifest extends Channel {
   sourceDate: string;
   object: ObjectInfo;
+  airFactors?: ObjectInfo;
 }
 
 // Only archived snapshots may outlive their expiry. An expired signature still protects the revision floor.
@@ -182,12 +184,17 @@ export function selectGroup(channel: Channel, versionCode: number, name: GroupNa
     Object.keys(group.objects).length !== 1) throw new Error('Incompatible ' + name + ' group');
   const object = group.objects[OBJECT_NAMES[name]];
   if (name === 'routes' && group.topology !== ROUTE_TOPOLOGY) throw new Error('Incompatible route topology');
+  const airFactors = name === 'routes' ? group.airFactors : undefined;
+  if (airFactors !== undefined && (!airFactors || !positive(airFactors.bytes) || airFactors.bytes > 256 * 1024 ||
+    typeof airFactors.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(airFactors.sha256))) {
+    throw new Error('Invalid route air factors');
+  }
   const limit = LIMITS[name] ?? MAX_OBJECT;
   if (!object || !positive(object.bytes) || object.bytes > limit || typeof object.sha256 !== 'string' ||
     !/^[0-9a-f]{64}$/.test(object.sha256)) throw new Error('Invalid object descriptor');
   return {
     envelope: channel.envelope, revision: channel.revision, digest: channel.digest,
-    expiresAt: channel.expiresAt, groups: channel.groups, sourceDate, object,
+    expiresAt: channel.expiresAt, groups: channel.groups, sourceDate, object, airFactors,
   };
 }
 

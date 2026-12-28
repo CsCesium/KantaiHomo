@@ -1,3 +1,5 @@
+import type { Catalog } from '../airSimulation/model';
+
 export interface Encounter {
   formation: number;
   main: number[];
@@ -48,6 +50,8 @@ export function stageEdges(map: RouteMap, stage: number): RouteEdge[] {
 }
 
 export interface RouteAtlas {
+  // Attached only after authenticating both objects from the same signed route revision.
+  airFactors?: Catalog;
   source: string;
   start: string;
   end: string;

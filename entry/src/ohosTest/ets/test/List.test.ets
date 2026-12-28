@@ -4,6 +4,7 @@ import abilityTest from './Ability.test';
 import referenceDataTest from './ReferenceData.test';
 import referenceReadinessTest from './ReferenceReadiness.test';
 import avatarTest from './Avatar.test';
+import airSimulationTest from './AirSimulation.test';
 
 export default function testsuite() {
   // Hvigor always marks the ohosTest feature debuggable, even for a release target.
@@ -14,4 +15,5 @@ export default function testsuite() {
   referenceDataTest();
   referenceReadinessTest();
   avatarTest();
+  airSimulationTest();
 }

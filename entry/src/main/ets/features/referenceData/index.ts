@@ -697,7 +697,8 @@ export function checkReferenceNow(): Promise<void> {
     if (await routeConfig.changed(routeConfigStore)) pending.push('航线配置');
     if (await expeditionSession.changed(expeditionStore)) pending.push('远征条件');
     const newRoutes = await routeStore.snapshot();
-    const routeMessage = newRoutes?.manifest.object.sha256 !== oldRoutes?.manifest.object.sha256 ?
+    const routeMessage = newRoutes?.manifest.object.sha256 !== oldRoutes?.manifest.object.sha256 ||
+      newRoutes?.manifest.airFactors?.sha256 !== oldRoutes?.manifest.airFactors?.sha256 ?
       '航线资料已更新，重新打开航线页生效。' : '';
     const display = await displayStore.snapshot();
     const displayMessage = display?.manifest.object.sha256 !== oldDisplay?.manifest.object.sha256 ?

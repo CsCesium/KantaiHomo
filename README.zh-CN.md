@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/releasenote/RELEASE_NOTES-1.2.0.md"><img src="https://img.shields.io/badge/version-v1.2.0-087e8b" alt="v1.2.0"></a>
+  <a href="docs/releasenote/RELEASE_NOTES-1.3.0.md"><img src="https://img.shields.io/badge/version-v1.3.0-087e8b" alt="v1.3.0"></a>
   <img src="https://img.shields.io/badge/HarmonyOS-6.1%20%7C%20API%2023-2463eb" alt="HarmonyOS 6.1 / API 23">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-458443" alt="MIT"></a>
 </p>
@@ -24,11 +24,11 @@
 
 **KanColleObserver（KCO）** 是一款非官方的《舰队 Collection》辅助浏览器。应用使用 ArkWeb 加载 DMM 游戏，在原生面板展示舰队、战斗和任务信息，并将出击记录保存在本机。支持手机、平板和二合一设备。
 
-> **[v1.2.0 版本说明](docs/releasenote/RELEASE_NOTES-1.2.0.md)** · 支持独立更新 14 组游戏资料，新增持有道具列表和可折叠的设置分区。
+> **[v1.3.0 版本说明](docs/releasenote/RELEASE_NOTES-1.3.0.md)** · 新增航线制空模拟与虚拟换装，可逐个战斗节点对比制空状态概率和舰载机损耗。
 
 ## 快速开始
 
-1. 从 [GitHub Releases](https://github.com/CsCesium/KantaiHomo/releases) 获取 HAP，或[从源码构建](#从源码构建)。v1.2.0 的发布包适用于 HarmonyOS 6.1（API 23）及以上设备。未签名 HAP 需先用自己的签名配置签名。
+1. 从 [GitHub Releases](https://github.com/CsCesium/KantaiHomo/releases) 获取 HAP，或[从源码构建](#从源码构建)。v1.3.0 的发布包适用于 HarmonyOS 6.1（API 23）及以上设备。未签名 HAP 需先用自己的签名配置签名。
 2. 打开应用，登录 DMM 并进入[游戏](https://play.games.dmm.com/game/kancolle)。到达母港后，舰队和资源数据会同步到面板。
 3. 打开工具栏中「出击日志」所在的菜单，选择「航线预测」，再选择海域、点选节点。出击返港后，打开「资源日志 → 出击明细」查看本次收支。
 
@@ -72,7 +72,7 @@ hvigorw --mode module -p product=default -p module=entry@default -p buildMode=re
 
 生成的 HAP 位于 `entry/build/default/outputs/default/`，包名为 `io.github.cesium.kchomo`。调试构建时将 `BUILD_MODE` 和 `buildMode` 都改为 `debug`。
 
-在「航线预测」选路后，可用[航路制空模拟器](docs/air-simulation/tasks.md)对比实装与虚拟换装。开发环境中安装 TypeScript 后，运行 `node scripts/test-air-simulation.cjs` 可复跑制空回归测试。
+在「航线预测」选路后，打开「制空模拟」即可对比实装与虚拟换装的结果。虚拟换装仅保存在本机，不会修改游戏中的装备。
 
 ## 数据来源与致谢
 

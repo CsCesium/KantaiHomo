@@ -10,7 +10,6 @@
 **/.test
 /.appanalyzer
 /docs/*
-!/docs/air-simulation/
 !/docs/releasenote/
 /docs/releasenote/*
 !/docs/releasenote/RELEASE_NOTES-*.md

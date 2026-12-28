@@ -486,6 +486,30 @@ test('all visible automatic forks have guide text for every exit even without a 
   assert.equal(forks.size, 209);
 });
 
+test('leaving the simulator catches up on map progress without overriding a pinned stage', async () => {
+  let update, gaugeNum = 1;
+  const page = await openOverlay(overlayHost({
+    kvGetString: async () => '5-6',
+    getMapGauges: () => [{ mapId: 56, gaugeNum }],
+    subscribeGameState: fn => { update = fn; return () => {}; },
+  }));
+  assert.equal(page.stage, 1);
+  page.toggleSimulation();
+  gaugeNum = 2;
+  update('mapinfo');
+  assert.equal(page.stage, 1);
+  page.toggleSimulation();
+  assert.equal(page.stage, 3);
+  page.pinnedStage = true;
+  page.setStage(2);
+  page.toggleSimulation();
+  gaugeNum = 3;
+  update('mapinfo');
+  page.toggleSimulation();
+  assert.equal(page.stage, 2);
+  page.aboutToDisappear();
+});
+
 test('the overlay follows a fleet change, supports manual branches, and resets choices on map changes', async () => {
   let update;
   let current = fleet('FBB FBB CV CL DD DD');

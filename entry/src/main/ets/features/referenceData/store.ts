@@ -1,5 +1,7 @@
 import { ImprovementFile, natural } from '../../domain/models/remodel';
-import { download, encode, pruneObjects, readBytes, replaceBytes, utf8 } from '../../infra/referenceData';
+import { download, encode, pruneObjects, readBytes, replaceBytes, sha256, utf8 } from '../../infra/referenceData';
+import type { Catalog } from '../airSimulation/model';
+import { checkRouteFactors } from '../airSimulation/catalogRules';
 import type { QuestTables } from '../quests/tables';
 import type { EquipmentRules } from '../panel/equipmentRules';
 import type { EquipmentDisplayTable } from '../panel/equipmentDisplayRules';
@@ -52,10 +54,14 @@ async function fetchChannel(): Promise<Channel> {
   return readChannel(utf8(await download(referenceChannel().manifestUrl, MAX_MANIFEST)));
 }
 
+function sameObjects(a: Manifest, b: Manifest): boolean {
+  return a.object.sha256 === b.object.sha256 && a.airFactors?.sha256 === b.airFactors?.sha256;
+}
+
 export class ReferenceStore<T> {
   readonly name: GroupName;
   private verify: (manifest: Manifest, bytes: Uint8Array) => Promise<T>;
-  private dir: string;
+  protected dir: string;
   private version: number;
   private local: Promise<void>;
   private pending: Promise<void> | null = null;
@@ -157,7 +163,7 @@ export class ReferenceStore<T> {
       if (!bytes) return null;
       const index = JSON.parse(utf8(bytes)) as Index;
       const manifest = await authenticate(index.envelope, this.version, this.name);
-      if (manifest.revision >= active.revision || manifest.object.sha256 === active.object.sha256) return null;
+      if (manifest.revision >= active.revision || sameObjects(manifest, active)) return null;
       // Expiry blocks a new selection, but not an already selected offline snapshot.
       if (restoredRevision !== undefined ? manifest.revision !== restoredRevision : manifest.expiresAt <= Date.now()) {
         return null;
@@ -168,10 +174,17 @@ export class ReferenceStore<T> {
     return null;
   }
 
-  private async cached(manifest: Manifest): Promise<T | null> {
+  protected async complete(manifest: Manifest, data: T, online: boolean): Promise<T> {
+    return data;
+  }
+
+  private async cached(manifest: Manifest, primaryOnly: boolean = false): Promise<T | null> {
     try {
       const bytes = await readBytes(this.dir + 'objects/' + manifest.object.sha256, manifest.object.bytes);
-      if (bytes) return await this.verify(manifest, bytes);
+      if (bytes) {
+        const data = await this.verify(manifest, bytes);
+        return primaryOnly ? data : await this.complete(manifest, data, false);
+      }
     } catch (_) {
       // Missing, truncated or stale objects can be fetched again at the same revision.
     }
@@ -223,6 +236,7 @@ export class ReferenceStore<T> {
     const signed = await (channel ?? fetchChannel());
     if (this.name !== 'remodel' && signed.groups[this.name] === undefined && !this.floor) return;
     const candidate = selectGroup(signed, this.version, this.name);
+    if (this.floor?.airFactors && !candidate.airFactors) throw new Error('Missing route air factors');
     checkCandidate(candidate, this.floor, Date.now());
     if (!this.floor || candidate.revision > this.floor.revision) {
       await replaceBytes(this.dir + 'trusted.json', encode(candidate.envelope));
@@ -240,17 +254,18 @@ export class ReferenceStore<T> {
 
   private async activate(candidate: Manifest, checked: boolean): Promise<void> {
     const hash = candidate.object.sha256;
-    let data = await this.cached(candidate);
+    let data = await this.cached(candidate, true);
     if (!data) {
       const bytes = await download(DATA_ROOT + 'objects/sha256/' + hash, candidate.object.bytes);
       await this.verify(candidate, bytes);
       await replaceBytes(this.dir + 'objects/' + hash, bytes);
-      data = await this.cached(candidate);
+      data = await this.cached(candidate, true);
       if (!data) throw new Error('Reference object readback failed');
     }
 
+    data = await this.complete(candidate, data, true);
     const old = this.current;
-    const changed = old !== null && old.manifest.object.sha256 !== hash;
+    const changed = old !== null && !sameObjects(old.manifest, candidate);
     if (old && changed) {
       await replaceBytes(this.dir + 'previous.json', indexBytes(old.manifest, 0));
     }
@@ -264,7 +279,12 @@ export class ReferenceStore<T> {
     this.current = { data, manifest: candidate, previous: false };
     this.nextCheck = Math.min(checkedAt + CHECK_INTERVAL, candidate.expiresAt);
     if (changed || (wasSkipped && !old)) {
-      try { await pruneObjects(this.dir + 'objects', hash, old?.manifest.object.sha256 ?? ''); } catch (_) {}
+      try {
+        await pruneObjects(this.dir + 'objects', hash, old?.manifest.object.sha256 ?? '');
+        if (candidate.airFactors) {
+          await pruneObjects(this.dir + 'air', candidate.airFactors.sha256, old?.manifest.airFactors?.sha256 ?? '');
+        }
+      } catch (_) {}
     }
   }
 }
@@ -350,6 +370,31 @@ export class ExpeditionStore extends ReferenceStore<ExpeditionTable> {
 export class RouteStore extends ReferenceStore<RouteAtlas> {
   constructor(filesDir: string, versionCode: number) {
     super(filesDir, versionCode, 'routes', verifyRoutes);
+  }
+
+  // The atlas and its companion share one active.json switch, including offline rollback.
+  protected async complete(manifest: Manifest, atlas: RouteAtlas, online: boolean): Promise<RouteAtlas> {
+    const info = manifest.airFactors;
+    if (!info) return atlas;
+    const path = this.dir + 'air/' + info.sha256;
+    const verify = async (bytes: Uint8Array | null): Promise<Catalog> => {
+      if (!bytes || bytes.byteLength !== info.bytes || await sha256(bytes) !== info.sha256) {
+        throw new Error('Invalid route air factors');
+      }
+      const factors = JSON.parse(utf8(bytes)) as Catalog;
+      checkRouteFactors(factors, atlas);
+      return factors;
+    };
+    try {
+      atlas.airFactors = await verify(await readBytes(path, info.bytes));
+    } catch (error) {
+      if (!online) throw error;
+      const bytes = await download(DATA_ROOT + 'objects/sha256/' + info.sha256, info.bytes);
+      await verify(bytes);
+      await replaceBytes(path, bytes);
+      atlas.airFactors = await verify(await readBytes(path, info.bytes));
+    }
+    return atlas;
   }
 }
 

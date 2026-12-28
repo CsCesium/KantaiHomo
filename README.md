@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/releasenote/RELEASE_NOTES-1.2.0.md#english"><img src="https://img.shields.io/badge/version-v1.2.0-087e8b" alt="v1.2.0"></a>
+  <a href="docs/releasenote/RELEASE_NOTES-1.3.0.md#english"><img src="https://img.shields.io/badge/version-v1.3.0-087e8b" alt="v1.3.0"></a>
   <img src="https://img.shields.io/badge/HarmonyOS-6.1%20%7C%20API%2023-2463eb" alt="HarmonyOS 6.1 / API 23">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-458443" alt="MIT"></a>
 </p>
@@ -24,11 +24,11 @@
 
 **KanColleObserver (KCO)** is an unofficial KanColle browser for phones, tablets, and 2-in-1 devices. It runs the DMM game in ArkWeb, displays fleet, battle, and quest information in native panels, and keeps sortie records on your device.
 
-> **[What’s new in v1.2.0](docs/releasenote/RELEASE_NOTES-1.2.0.md#english)** · Update 14 game datasets independently, view your item inventory, and navigate collapsible settings.
+> **[What’s new in v1.3.0](docs/releasenote/RELEASE_NOTES-1.3.0.md#english)** · Compare virtual loadouts along a route and see estimated air superiority odds and aircraft losses at each battle.
 
 ## Quick start
 
-1. Get a HAP from [GitHub Releases](https://github.com/CsCesium/KantaiHomo/releases) or [build from source](#build-from-source). The v1.2.0 release package requires HarmonyOS 6.1 (API 23) or later. If the HAP is unsigned, sign it before installation.
+1. Get a HAP from [GitHub Releases](https://github.com/CsCesium/KantaiHomo/releases) or [build from source](#build-from-source). The v1.3.0 release package requires HarmonyOS 6.1 (API 23) or later. If the HAP is unsigned, sign it before installation.
 2. Open the app, sign in to DMM, and [start the game](https://play.games.dmm.com/game/kancolle). Fleet and resource panels populate when you reach port.
 3. Open **航线预测** (Route prediction) beside the sortie log in the toolbar menu. Pick a map and tap a node. After returning to port, open **资源日志 → 出击明细** to review the sortie’s balance.
 
@@ -72,7 +72,7 @@ hvigorw --mode module -p product=default -p module=entry@default -p buildMode=re
 
 The HAP is written to `entry/build/default/outputs/default/` with bundle ID `io.github.cesium.kchomo`. For a debug build, set both `BUILD_MODE` and `buildMode` to `debug`.
 
-The [route air simulator](docs/air-simulation/tasks.md) runs on the selected route and compares the current fleet with a virtual loadout. Run `node scripts/test-air-simulation.cjs` with TypeScript available to check the simulation.
+In Route Prediction, select a route and open the air simulator to compare the current fleet with a virtual loadout. Simulated equipment changes stay local and do not change the in-game fleet.
 
 ## Data sources and acknowledgements
 

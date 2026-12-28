@@ -888,6 +888,10 @@ test('M6 panel lifecycle loads real catalog, dispatches batches, persists draft 
   assert.equal(panel.view.changes.length, 0);
   assert.equal(panel.view.selected.results, undefined);
   assert.equal(panel.view.bases[0].targets[0], '');
+  panel.airFactors = { ...ref, source: 'verified route snapshot' };
+  panel.getUIContext = () => { throw Error('remote snapshot must not read bundled data'); };
+  await panel.open(false);
+  assert.equal(panel.session.catalog.source, 'verified route snapshot');
   panel.aboutToDisappear();
   assert.equal(listener, undefined);
 });

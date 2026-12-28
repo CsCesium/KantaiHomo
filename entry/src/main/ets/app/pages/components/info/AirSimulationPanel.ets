@@ -27,6 +27,7 @@ let pendingSave: Promise<void> = Promise.resolve();
 @ComponentV2
 export default struct AirSimulationPanel {
   @Require @Param map: RouteMap;
+  @Param airFactors: Catalog | undefined = undefined;
   @Param stage: number = 1;
   @Param source: string = '';
   @Param pinned: boolean = false;
@@ -98,11 +99,14 @@ export default struct AirSimulationPanel {
     this.account=getGameState().getState().admiral?.memberId ?? 0;
     try {
       const key=draftKey(this.account);
-      const manager=this.getUIContext().getHostContext()?.resourceManager;
-      if (!manager) throw Error('无法访问内置制空数据');
-      const data=await manager.getRawFileContent('data/air_factors.json');
-      const catalog=JSON.parse(util.TextDecoder.create('utf-8').decodeToString(data)) as Catalog;
-      checkCatalog(catalog);
+      let catalog = this.airFactors;
+      if (!catalog) {
+        const manager=this.getUIContext().getHostContext()?.resourceManager;
+        if (!manager) throw Error('无法访问内置制空数据');
+        const data=await manager.getRawFileContent('data/air_factors.json');
+        catalog=JSON.parse(util.TextDecoder.create('utf-8').decodeToString(data)) as Catalog;
+        checkCatalog(catalog);
+      }
       await Promise.all([pendingSave, loadAaciData()]);
       const raw=await kvGetString(key,'');
       const store=airPackages();
@@ -355,7 +359,8 @@ export default struct AirSimulationPanel {
       }
       if (this.showPlanes) { this.Lines(slotLines(v.selected,b.id,this.high)) }
       if (this.showEnemies) {
-        this.Note('敌舰参数  '+(this.session?.catalog.source ?? ''),DIM)
+        this.Note('敌舰参数 · '+(this.session?.index ? '活动包' : this.airFactors ? '航线更新' : '随包')+
+          ' · '+(this.session?.catalog.source ?? ''),DIM)
         this.Lines(enemyLines(b,this.session?.enemyNames() ?? this.names))
       }
     }.width('100%').padding(10).backgroundColor(PLATE).borderRadius(12)

@@ -56,10 +56,8 @@ export default struct RoutePredictionPage {
     this.unsubscribe = subscribeGameState((change) => {
       if (change === 'ships' || change === 'decks' || change === 'admiral' || change === 'all') {
         void this.refresh();
-      } else if (change === 'mapinfo' && this.current && !this.pinnedStage && !this.simulation) {
-        const gauge = getMapGauges().find(g => g.mapId === Number(this.current?.id.replace('-', '')));
-        const stage = stageFor(this.current, gauge);
-        if (stage !== this.stage) this.setStage(stage);
+      } else if (change === 'mapinfo' && !this.simulation) {
+        this.syncStage();
       }
     });
     void this.load();
@@ -116,6 +114,19 @@ export default struct RoutePredictionPage {
     this.setStage(stageFor(map, gauge));
   }
 
+  private syncStage(): void {
+    if (!this.current || this.pinnedStage) return;
+    const id = Number(this.current.id.replace('-', ''));
+    const stage = stageFor(this.current, getMapGauges().find(g => g.mapId === id));
+    if (stage !== this.stage) this.setStage(stage);
+  }
+
+  private toggleSimulation(): void {
+    this.initialPath = [];
+    this.simulation = !this.simulation;
+    if (!this.simulation) this.syncStage();
+  }
+
   private setStage(stage: number): void {
     this.stage = stage;
     if (this.current) this.choices = stageChoices(this.current, stage, this.choices);
@@ -162,7 +173,7 @@ export default struct RoutePredictionPage {
       if (this.current) {
         Button(this.simulation ? '返回 '+this.current.id : '制空模拟').fontSize(13).height(32)
           .backgroundColor('#1C4052').fontColor(ACCENT).margin({right:6})
-          .onClick(()=>{this.initialPath=[]; this.simulation=!this.simulation;})
+          .onClick(() => this.toggleSimulation())
       }
       if (this.current && !this.simulation) {
         Select(SEAS.map((id: number): SelectOption => ({ value: areaName(id) })))
@@ -374,7 +385,8 @@ export default struct RoutePredictionPage {
       } else if (this.simulation) {
         AirSimulationPanel({ map:this.current, stage:this.stage, pinned:this.pinnedStage, initial:this.initialPath,
           source:(this.atlas?.source ?? '')+' '+(this.atlas?.start ?? '')+' – '+(this.atlas?.end ?? ''),
-          turns:this.choices, names:this.atlas?.names ?? {}, server:this.server, wide:this.wide })
+          airFactors:this.atlas?.airFactors, turns:this.choices, names:this.atlas?.names ?? {},
+          server:this.server, wide:this.wide })
           .width('100%').layoutWeight(1)
       } else if (this.wide) {
         Row({ space: 10 }) {

@@ -1,5 +1,5 @@
-Air combat factors for local development and numerical verification
--------------------------------------------------------------------
+Air combat factors for route simulation
+---------------------------------------
 scripts/build-air-catalog.mjs computes weights, bonuses, submarine flags
 and numeric air inputs for the ships referenced by routes.json.
 Source of numerical observations: kcwiki/kancolle-data, wiki/enemy.json and enemyEquipment.json
@@ -10,8 +10,7 @@ Map distances: scripts/air-radii.json, regular central area battle nodes,
 checked against https://noro6.net/kc-web-data/cells.json. Distances are
 independent of dates in the route atlas. No upstream code or art included.
 The package imports third-party wiki observations. Its software license
-does not establish the terms for every upstream input. Owner must review
-source terms and refresh or replace development inputs before distribution.
+does not establish the terms for every upstream input.
 
 MIT License
 Copyright (c) gakada and contributors to @kancolle/data

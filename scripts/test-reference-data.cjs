@@ -161,6 +161,10 @@ function harness(t, bundledAvatars = true, debug = true) {
           assert.equal(options.maxLimit, state.release.avatarIndex.length);
           return { responseCode: 200, result: Uint8Array.from(state.release.avatarIndex).buffer };
         }
+        if (state.release.airHash && url === base + 'objects/sha256/' + state.release.airHash) {
+          assert.equal(options.maxLimit, state.release.air.length);
+          return { responseCode: 200, result: Uint8Array.from(state.badAir || state.release.air).buffer };
+        }
         if (state.release.routeHash && url === base + 'objects/sha256/' + state.release.routeHash) {
           assert.equal(options.maxLimit, state.release.atlas.length);
           return { responseCode: 200, result: Uint8Array.from(state.badAtlas || state.release.atlas).buffer };
@@ -268,6 +272,7 @@ function harness(t, bundledAvatars = true, debug = true) {
     '../routePrediction/configRules': configRules,
     '../calc/los/branchRules': losRules,
     '../routePrediction/atlasRules': routeRules,
+    '../airSimulation/catalogRules': compile('features/airSimulation/catalogRules'),
     '../game/avatarIndex': avatarRules,
     '../quests/tables': compile('features/quests/tables'), '../panel/equipmentRules': equipmentRules };
   const manifest = compile('features/referenceData/manifest', deps);
@@ -2072,6 +2077,9 @@ async function verifyFullRollout(t, mode) {
     assert.deepEqual(Object.keys(record.groups).sort(), [...allGroups, ...(hasIndex ? ['avatars'] : [])].sort());
     if (hasIndex && requested === addedInR5) requested = [...requested, 'avatars'];
     const urls = requested.map(name => base + 'objects/sha256/' + Object.values(record.groups[name].objects)[0].sha256);
+    if (record.groups.routes?.airFactors && requested.includes('quests')) {
+      urls.push(base + 'objects/sha256/' + record.groups.routes.airFactors.sha256);
+    }
     assert.deepEqual([...state.requests].sort(), [manifestUrl, ...urls].sort());
     return record;
   }
@@ -2115,6 +2123,37 @@ async function verifyFullRollout(t, mode) {
 }
 
 if (process.env.KH_RESOURCE_REPO) {
+  test('private publisher produces a route companion accepted by the app and reusable offline', async t => {
+    const { ui, state, openApp } = harness(t);
+    const fromRepo = name => import(require('node:url').pathToFileURL(
+      path.resolve(process.env.KH_RESOURCE_REPO, 'scripts', name + '.mjs')).href);
+    const { publish, latest } = await fromRepo('beta');
+    const { readAir } = await fromRepo('air-factors');
+    const { readRoutes } = await fromRepo('routes');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kh-air-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(dir, 'history'));
+    const key = keys.publicKey.export({ type: 'spki', format: 'der' });
+    const sign = body => crypto.sign('sha256', body, keys.privateKey);
+    const { info, bytes } = await readAir(await readRoutes());
+    await publish(dir, key, { revision: 1, only: ['remodel', 'routes'], sign });
+    await publish(dir, key, { revision: 2, air: info.sha256, sign });
+    const release = await latest(dir, key);
+    const envelope = JSON.parse(release.bytes);
+    // The test adapter uses an ephemeral public key, never the production private key.
+    envelope.keyId = first.keyId;
+    state.preview = new Map([[manifestUrl, Buffer.from(JSON.stringify(envelope))]]);
+    for (const digest of [...release.record.entries.map(e => e.info.sha256), info.sha256]) {
+      const file = 'objects/sha256/' + digest;
+      state.preview.set(base + file, fs.readFileSync(path.join(dir, 'site', file)));
+    }
+    await ui.checkReferenceNow();
+    assert.equal(ui.referenceFailed(), false);
+    state.preview = null;
+    const held = await openApp().loadRoutes();
+    assert.deepEqual(structuredClone(held.airFactors), JSON.parse(bytes));
+  });
+
   test('full rollout preview adds seven groups to r4, switches offline and repairs only routes',
     t => verifyFullRollout(t, 'preview'));
 }
@@ -2476,6 +2515,70 @@ function routeRelease(revision, edit = () => {}, editGroup = () => {}) {
   });
   return { ...release, atlas, routeHash };
 }
+
+function withAir(revision, edit = () => {}, changeRoutes, changeInfo = () => {}) {
+  const factors = structuredClone(require('../entry/src/main/resources/rawfile/data/air_factors.json'));
+  edit(factors);
+  const air = Buffer.from(JSON.stringify(factors)), airHash = sha(air);
+  const release = routeRelease(revision, changeRoutes, g => {
+    g.airFactors = { bytes: air.length, sha256: airHash };
+    changeInfo(g.airFactors);
+  });
+  return { ...release, air, airHash };
+}
+
+test('route factors activate and roll back with their atlas, even if only the companion changes', async t => {
+  const { ui, state, openApp, dir } = harness(t);
+  state.release = routeRelease(2);
+  await ui.checkReferenceNow();
+  const held = await ui.loadRoutes();
+  state.release = withAir(3, a => a.source = 'first');
+  const before = state.requests.length;
+  await ui.checkReferenceNow();
+  assert.equal(state.requests.length, before + 2);
+  assert.equal(held.airFactors, undefined);
+  assert.match(ui.referenceFeedback(), /航线资料已更新/);
+  const original = await ui.loadRoutes();
+  assert.equal(original.airFactors.source, 'first');
+  state.release = withAir(4, a => a.source = 'second');
+  await ui.checkReferenceNow();
+  assert.equal(original.airFactors.source, 'first');
+  assert.equal((await ui.referenceStatus()).routes.meta.previousRevision, 3);
+  const hash = state.release.airHash;
+  state.release = null;
+  await ui.rollbackReference(4, 3, 'routes');
+  assert.equal((await openApp().loadRoutes()).airFactors.source, 'first');
+  await ui.resumeReference(4, 'routes');
+  assert.equal((await openApp().loadRoutes()).airFactors.source, 'second');
+  fs.writeFileSync(path.join(dir, 'routes/air', hash), 'bad');
+  assert.equal((await openApp().loadRoutes()).airFactors.source, 'first');
+});
+
+test('bad, missing or inconsistent air factors cannot replace a working route snapshot', async t => {
+  const { ui, state, openApp } = harness(t);
+  state.release = withAir(2);
+  await ui.checkReferenceNow();
+  const change = d => d.maps[0].nodes[1].enemies[0].count++;
+  for (const candidate of [
+    withAir(3, a => delete a.ships['1501'], change),
+    withAir(4, a => a.radii['6-5'].UNKNOWN = 4, change),
+    withAir(5, a => a.ships['1501'].weight = -1, change),
+    withAir(6, undefined, change, info => info.bytes = 262145),
+    routeRelease(7, change),
+  ]) {
+    state.release = candidate;
+    await ui.checkReferenceNow();
+    assert(ui.referenceFailed());
+    assert.equal((await openApp().referenceStatus()).routes.revision, 2);
+  }
+  state.release = withAir(8, a => a.source = 'repair', change);
+  state.badAir = Buffer.from('bad');
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().referenceStatus()).routes.revision, 2);
+  state.badAir = null;
+  await ui.checkReferenceNow();
+  assert.equal((await openApp().loadRoutes()).airFactors.source, 'repair');
+});
 
 test('routes remain usable offline when the update manager cannot initialize', async t => {
   const { ui, state } = harness(t);
